@@ -28,6 +28,7 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <xcommon.h>
+#include <epoch.h>
 #include <vu_log.h>
 #include <vu_inheritance.h>
 #include <vu_file_table.h>
@@ -283,13 +284,13 @@ struct vu_fnode_t *vu_fd_get_fnode(int fd, int nested) {
 	return fnode;
 }
 
-struct vuht_entry_t *vu_fd_get_ht(int fd, int nested) {
+struct vuht_entry_t *vu_fd_get_ht(int fd, int nested, epoch_t *timestamp) {
 	struct vu_fd_table_t *fd_table = VU_FD_TABLE(nested);
 	struct vu_fnode_t *fnode;
 	struct vuht_entry_t *ret_value;
 	pthread_rwlock_rdlock(&fd_table->lock);
 	fnode = get_fnode_nolock(fd_table, fd);
-	ret_value = fnode ?  vu_fnode_get_ht(fnode) : NULL;
+	ret_value = fnode ?  vu_fnode_get_ht(fnode, timestamp) : NULL;
 	pthread_rwlock_unlock(&fd_table->lock);
 	return ret_value;
 }

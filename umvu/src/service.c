@@ -135,6 +135,6 @@ struct vuht_entry_t *vu_mod_fd_get_ht(int fd) {
 	fatal(sd);
 	fatal(sd->extra);
 	int nested = sd->extra->nested;
-	struct vuht_entry_t *rv = vu_fd_get_ht(fd, nested);
+	struct vuht_entry_t *rv = vu_fd_get_ht(fd, nested, NULL);
 	return rv;
 }

@@ -27,6 +27,8 @@
 #include <vu_log.h>
 #include <xcommon.h>
 #include <xstat.h>
+#include <epoch.h>
+#include <hashtable.h>
 #include <vu_vnode.h>
 #include <vu_file_table.h>
 
@@ -36,6 +38,7 @@
 struct vu_fnode_t {
 	pthread_rwlock_t lock;
 	struct vuht_entry_t *ht;  // ht entry of the module (NULL if the file is not virtualized)
+	epoch_t timestamp;        // the virtual timestamp at open time
 	char *path;               // absolute, canonicalized path of the file
 	struct vu_vnode_t *vnode; // pointer to the vnode
 	mode_t mode;              // mode (including file type)
@@ -67,6 +70,7 @@ struct vu_fnode_t *vu_fnode_create(
 	struct vu_fnode_t *fnode = malloc(sizeof(struct vu_fnode_t));
 	fatal(fnode);
 	fnode->ht = ht;
+	fnode->timestamp = ht ? vuht_get_vepoch(ht) : 0;
 	fnode->path = xstrdup(path);
 	if (stat != NULL) {
 		fnode->vnode = vu_vnode_open(ht, stat->st_dev, stat->st_ino, stat->st_size,
@@ -129,10 +133,12 @@ void vu_fnode_dup(struct vu_fnode_t *fnode) {
 	}
 }
 
-struct vuht_entry_t *vu_fnode_get_ht(struct vu_fnode_t *v) {
+struct vuht_entry_t *vu_fnode_get_ht(struct vu_fnode_t *v, epoch_t *timestamp) {
 	struct vuht_entry_t *ret_value;
 	pthread_rwlock_rdlock(&v->lock);
 	ret_value = v->ht;
+	if (timestamp)
+		*timestamp = v->timestamp;
 	pthread_rwlock_unlock(&v->lock);
 	return ret_value;
 }

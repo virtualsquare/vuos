@@ -1,6 +1,7 @@
 #ifndef VU_FD_TABLE_H
 #define VU_FD_TABLE_H
 #include <sys/stat.h>
+#include <epoch.h>
 
 /* This module keeps track of the file descriptors of the
  * corresponding user-thread (or the fd of the hypervisor itself if nested == 1).
@@ -31,7 +32,7 @@ void vu_fd_dup(int fd, int nested, int oldfd, int fdflags);
 /* helper functions to get/set specific info*/
 struct vu_fnode_t *vu_fd_get_fnode(int fd, int nested);
 
-struct vuht_entry_t *vu_fd_get_ht(int fd, int nested);
+struct vuht_entry_t *vu_fd_get_ht(int fd, int nested, epoch_t *timestamp);
 
 void vu_fd_get_path(int fd, int nested, char *dest,  size_t n);
 

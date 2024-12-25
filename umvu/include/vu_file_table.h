@@ -3,6 +3,7 @@
 #include<stdio.h>
 #include<linux_32_64.h>
 #include<sys/stat.h>
+#include<epoch.h>
 
 /* This if the table of open files.
  *
@@ -46,7 +47,7 @@ void vu_fnode_dup(struct vu_fnode_t *v);
 
 /* helper functions */
 
-struct vuht_entry_t *vu_fnode_get_ht(struct vu_fnode_t *v);
+struct vuht_entry_t *vu_fnode_get_ht(struct vu_fnode_t *v, epoch_t *timestamp);
 
 void vu_fnode_get_path(struct vu_fnode_t *v, char *dest,  size_t n);
 

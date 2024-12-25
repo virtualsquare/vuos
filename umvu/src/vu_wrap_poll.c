@@ -477,7 +477,7 @@ void wi_poll(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 			int fd = fds[i].fd;
 			struct vuht_entry_t *fd_ht;
 			/* if the fd is valid and virtual add it to the epoll table 'tab'*/
-			if (fd >= 0 && (fd_ht = vu_fd_get_ht(fd, nested)) != NULL) {
+			if (fd >= 0 && (fd_ht = vu_fd_get_ht(fd, nested, NULL)) != NULL) {
 				struct epoll_tab_elem *elem;
 				/* merge all the pollfd args referring to the same virtual file descriptor */
 				if ((elem = epoll_tab_search(tab, fd)) == NULL) {
@@ -509,7 +509,7 @@ void wi_poll(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 			/* save the original file descriptors */
 			for (i = 0; i < nfds; i++) {
 				int fd = fds[i].fd;
-				if (vu_fd_get_ht(fd, nested) == NULL)
+				if (vu_fd_get_ht(fd, nested, NULL) == NULL)
 					pollio->orig_fd[i] = -1;
 				else {
 					pollio->orig_fd[i] = fds[i].fd;
@@ -678,7 +678,7 @@ void wi_select(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 			uint32_t events = fd_set2events(fd, &readfds, &writefds, &exceptfds);
 			if (events != 0) {
 				struct vuht_entry_t *fd_ht;
-				if ((fd_ht = vu_fd_get_ht(fd, nested)) != NULL) {
+				if ((fd_ht = vu_fd_get_ht(fd, nested, NULL)) != NULL) {
 					void *private = NULL;
 					int sfd = vu_fd_get_sfd(fd, &private, nested);
 					struct epoll_tab_elem *new = epoll_tab_alloc();

@@ -64,7 +64,8 @@ struct vuht_entry_t *choice_fd(struct syscall_descriptor_t *sd) {
 	struct syscall_extra_t *extra = sd->extra;
 	int fd = sd->syscall_args[0];
 	int nested = extra->nested;
-	struct vuht_entry_t *ht = vu_fd_get_ht(fd, nested);
+	epoch_t timestamp;
+	struct vuht_entry_t *ht = vu_fd_get_ht(fd, nested, &timestamp);
 	char path[PATH_MAX];
 	vu_fd_get_path(fd, nested, path, PATH_MAX);
 	extra->path = strdup(path);
@@ -73,7 +74,7 @@ struct vuht_entry_t *choice_fd(struct syscall_descriptor_t *sd) {
 			nested ? 'N' : '-', ht);
 	if (ht) {
 		extra->mpath = vuht_path2mpath(ht, extra->path);
-		set_vepoch(vuht_get_vepoch(ht));
+		set_vepoch(timestamp);
 		vuht_pick_again(ht);
 	}
 	return ht;
@@ -87,13 +88,14 @@ struct vuht_entry_t *choice_ioctl(struct syscall_descriptor_t *sd) {
 	int fd = sd->syscall_args[0];
 	unsigned long request = sd->syscall_args[1];
 	int nested = extra->nested;
-	struct vuht_entry_t *ht = vu_fd_get_ht(fd, nested);
+	epoch_t timestamp;
+	struct vuht_entry_t *ht = vu_fd_get_ht(fd, nested, &timestamp);
 	char path[PATH_MAX];
 	vu_fd_get_path(fd, nested, path, PATH_MAX);
 	extra->path = strdup(path);
 	extra->statbuf.st_mode = vu_fd_get_mode(fd, nested);
 	if (ht) {
-		set_vepoch(vuht_get_vepoch(ht));
+		set_vepoch(timestamp);
 		vuht_pick_again(ht);
 	} else
 		ht = vuht_pick(CHECKIOCTL, &request, NULL, SET_EPOCH);
@@ -188,7 +190,8 @@ struct vuht_entry_t *choice_mmap(struct syscall_descriptor_t *sd) {
 	struct syscall_extra_t *extra = sd->extra;
 	int fd = sd->syscall_args[4];
 	int nested = extra->nested;
-	struct vuht_entry_t *ht = vu_fd_get_ht(fd, nested);
+	epoch_t timestamp;
+	struct vuht_entry_t *ht = vu_fd_get_ht(fd, nested, &timestamp);
 	char path[PATH_MAX];
 	vu_fd_get_path(fd, nested, path, PATH_MAX);
 	extra->path = strdup(path);
@@ -197,7 +200,7 @@ struct vuht_entry_t *choice_mmap(struct syscall_descriptor_t *sd) {
 			nested ? 'N' : '-', ht);
 	if (ht) {
 		extra->mpath = vuht_path2mpath(ht, extra->path);
-		set_vepoch(vuht_get_vepoch(ht));
+		set_vepoch(timestamp);
 		vuht_pick_again(ht);
 	}
 	return ht;
@@ -209,7 +212,8 @@ struct vuht_entry_t *choice_fd2(struct syscall_descriptor_t *sd) {
 	struct syscall_extra_t *extra = sd->extra;
 	int fd = sd->syscall_args[2];
 	int nested = extra->nested;
-	struct vuht_entry_t *ht = vu_fd_get_ht(fd, nested);
+	epoch_t timestamp;
+	struct vuht_entry_t *ht = vu_fd_get_ht(fd, nested, &timestamp);
 	char path[PATH_MAX];
 	vu_fd_get_path(fd, nested, path, PATH_MAX);
 	extra->path = strdup(path);
@@ -218,7 +222,7 @@ struct vuht_entry_t *choice_fd2(struct syscall_descriptor_t *sd) {
 			nested ? 'N' : '-', ht);
 	if (ht) {
 		extra->mpath = vuht_path2mpath(ht, extra->path);
-		set_vepoch(vuht_get_vepoch(ht));
+		set_vepoch(timestamp);
 		vuht_pick_again(ht);
 	}
 	return ht;
