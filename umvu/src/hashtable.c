@@ -335,7 +335,7 @@ internal_vuht_add(uint8_t type, const void *obj, int objlen,
 		unsigned long mountflags, char *mtabline,
 		struct vu_service_t *service, int vuflags,
 		confirmfun_t confirmfun, void *private_data) {
-	struct vuht_entry_t **hashhead;
+	struct vuht_entry_t **hashhead, **scan;
 	struct vuht_entry_t *new = vuht_alloc();
 	/* create the entry and fill in the fields */
 	fatal(new);
@@ -362,17 +362,24 @@ internal_vuht_add(uint8_t type, const void *obj, int objlen,
 	pthread_rwlock_wrlock(&vuht_rwlock);
 	/* timestamp must be updated in the critical section
 		 to avoid race conditions */
-	new->timestamp = update_epoch();
+	new->timestamp = update_epoch(!! (vuflags & VUFLAG_SYSFW));
 	/* add it to the right hash collision list */
 	if (objlen==0)
 		hashhead=&vuht_hash0[type];
 	else
 		hashhead=&vuht_hash[hashmod(new->hashsum)];
-	if (*hashhead)
-		(*hashhead)->pprevhash=&(new->nexthash);
-	new->nexthash=*hashhead;
-	new->pprevhash=hashhead;
-	*hashhead=new;
+
+	/* sorted insertion in the collision list is safer */
+	for (scan = hashhead;
+			*scan != NULL && (*scan)->timestamp >  new->timestamp;
+			scan = &((*scan)->nexthash))
+		;
+	if (*scan)
+		(*scan)->pprevhash = &(new->nexthash);
+	new->nexthash = (*scan);
+	new->pprevhash = scan;
+	(*scan) = new;
+
 	pthread_rwlock_unlock(&vuht_rwlock);
 	/* add it to the list of hash entry of this type */
 	pthread_mutex_lock(&vuht_head_lock);

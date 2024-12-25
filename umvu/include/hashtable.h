@@ -35,6 +35,7 @@ struct vu_service_t;
 
 #define VUFLAG_PERMANENT       1
 #define VUFLAG_TRAILINGNUMBERS 2
+#define VUFLAG_SYSFW           4
 
 /* hashtable elements may have exception. when a confirm function
 	 is defined (as an argument adding the hashtable element) that

@@ -23,19 +23,26 @@
 #include <epoch.h>
 #include <vu_inheritance.h>
 
+#define EPOCH_SYSFW_TAG  0x8000000000000000ULL
+
 /* per thread time keeping */
 __thread epoch_t virtual_epoch;
+/* per thread time no sysfw */
+__thread epoch_t virtual_nosysfw_epoch;
 
-/* epoch now is a (uint64_t) counter, it is used to timestamp all the state changes in the system
+/* epoch now is a (uint64_t) counter, it is used to timestamp all the state changes
+ * in the system.
+ * epoch_now is the timestamp of the events captured by the tracer from the processes.
  * This global counter is incremented at each operation which modifies the "view".
- * Each value of the eposh is like a virtualization layer, this approach allows the support of
- * nested virtualization. See comments in epoch.h */
+ * Each value of the eposh is like a virtualization layer, this approach allows
+ * the support of nested virtualization. See comments in epoch.h */
 static epoch_t epoch_now = 2;
 
 /* one tick of the global timestamp clock epoch_now */
-epoch_t update_epoch(void)
+epoch_t update_epoch(int is_sysfw)
 {
-	return __sync_fetch_and_add(&epoch_now, 1);
+	return __sync_fetch_and_add(&epoch_now, 1) |
+		(is_sysfw ? EPOCH_SYSFW_TAG : 0);
 }
 
 epoch_t set_vepoch(epoch_t e)
@@ -47,12 +54,13 @@ epoch_t set_vepoch(epoch_t e)
 
 epoch_t get_epoch(void)
 {
-	return __sync_fetch_and_add(&epoch_now, 0);
+	return __sync_fetch_and_add(&epoch_now, 0) | EPOCH_SYSFW_TAG;
 }
 
 void update_vepoch(void)
 {
-	virtual_epoch = __sync_fetch_and_add(&epoch_now, 0);
+	virtual_nosysfw_epoch = __sync_fetch_and_add(&epoch_now, 0);
+	virtual_epoch = virtual_nosysfw_epoch | EPOCH_SYSFW_TAG;
 }
 
 epoch_t get_vepoch(void)
@@ -64,7 +72,11 @@ epoch_t get_vepoch(void)
  * in such a case it returns the epoch of the matching */
 epoch_t matching_epoch(epoch_t service_epoch)
 {
-	if (service_epoch < virtual_epoch)
+	if ((service_epoch & EPOCH_SYSFW_TAG) == (virtual_epoch & EPOCH_SYSFW_TAG) &&
+			(service_epoch < virtual_epoch))
+		return service_epoch;
+	else if ((service_epoch & EPOCH_SYSFW_TAG) < (virtual_epoch & EPOCH_SYSFW_TAG) &&
+			(service_epoch < virtual_nosysfw_epoch))
 		return service_epoch;
 	else
 		return 0;
@@ -84,7 +96,6 @@ static void *epoch_upcall(inheritance_state_t state, void *ioarg, void *arg) {
 	}
 	return ret_value;
 }
-
 
 __attribute__((constructor))
 	static void init(void) {

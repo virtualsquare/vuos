@@ -30,7 +30,7 @@ typedef uint64_t epoch_t;
 /* function definitions */
 
 /* a relevant event happened. epoch is incremented by one tick */
-void update_vepoch(void);
+epoch_t update_epoch(int is_sysfw);
 
 /* define a new working/virtual epoch for the current thread,
 	 it returns the previous epoch (to restore the value in a second time */
@@ -42,8 +42,8 @@ epoch_t get_vepoch(void);
 /* return the current (global) epoch, the *now* epoch */
 epoch_t get_epoch(void);
 
-/* set the current (global) epoch, to the current/global/ *now* epoch */
-epoch_t update_epoch(void);
+/* set the working/virtual epoch, to the current/global/ *now* epoch */
+void update_vepoch();
 
 /* return the service_epoch if it is consistent with the current
 	 working/virtual epoch of calling thread.

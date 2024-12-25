@@ -176,6 +176,7 @@ void VU_SYSNAME(name, cleanup) (uint8_t type, void *arg, int arglen, \
 
 #define VUFLAG_PERMANENT       1
 #define VUFLAG_TRAILINGNUMBERS 2
+#define VUFLAG_SYSFW           4
 
 typedef int (*confirmfun_t)(uint8_t type, void *arg, int arglen,
 		struct vuht_entry_t *ht);
