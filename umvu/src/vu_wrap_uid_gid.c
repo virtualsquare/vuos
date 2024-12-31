@@ -35,14 +35,14 @@
 #include <vu_execute.h>
 #include <vu_uidgid.h>
 
-void wi_getresfuid(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
+void wi_getresuid(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	int nested = sd->extra->nested;
 	int syscall_number = sd->syscall_number;
-	uid_t current_ruid, current_euid, current_suid, current_fsuid;
+	uid_t current_ruid, current_euid, current_suid;
 	if (ht) {
-		service_syscall(ht, __VU_getresfuid)(&current_ruid, &current_euid, &current_suid, &current_fsuid, vuht_get_private_data(ht));
+		service_syscall(ht, __VU_getresuid)(&current_ruid, &current_euid, &current_suid, vuht_get_private_data(ht));
 	} else {
-		vu_uidgid_getresfuid(&current_ruid, &current_euid, &current_suid, &current_fsuid);
+		vu_uidgid_getresuid(&current_ruid, &current_euid, &current_suid);
 	}
 	switch (syscall_number) {
 		case __NR_getuid:
@@ -82,14 +82,14 @@ void wi_getresfuid(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	sd->action = SKIPIT;
 }
 
-void wi_getresfgid(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
+void wi_getresgid(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	int nested = sd->extra->nested;
 	int syscall_number = sd->syscall_number;
-	gid_t current_rgid, current_egid, current_sgid, current_fsgid;
+	gid_t current_rgid, current_egid, current_sgid;
 	if (ht) {
-		service_syscall(ht, __VU_getresfgid)(&current_rgid, &current_egid, &current_sgid, &current_fsgid, vuht_get_private_data(ht));
+		service_syscall(ht, __VU_getresgid)(&current_rgid, &current_egid, &current_sgid, vuht_get_private_data(ht));
 	} else {
-		vu_uidgid_getresfgid(&current_rgid, &current_egid, &current_sgid, &current_fsgid);
+		vu_uidgid_getresgid(&current_rgid, &current_egid, &current_sgid);
 	}
 	switch (syscall_number) {
 		case __NR_getgid:
@@ -153,14 +153,14 @@ void wi_getgroups(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		sd->ret_value = ret_value;
 }
 
-static void wi_setresuid(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
+void wi_setresuid(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	int nested = sd->extra->nested;
 	if (ht) {
 		int syscall_number = sd->syscall_number;
-		uid_t ruid, euid, suid, fsuid;
+		uid_t ruid, euid, suid;
 		uid_t new_ruid, new_euid, new_suid;
 		int ret_value = -1;
-		service_syscall(ht, __VU_getresfuid) (&ruid, &euid, &suid, &fsuid, vuht_get_private_data(ht));
+		service_syscall(ht, __VU_getresuid) (&ruid, &euid, &suid, vuht_get_private_data(ht));
 		switch (syscall_number) {
 			case __NR_setuid:
 				new_ruid = -1;
@@ -190,12 +190,10 @@ static void wi_setresuid(struct vuht_entry_t *ht, struct syscall_descriptor_t *s
 		if (new_ruid != (uid_t) -1)
 			ruid = new_ruid;
 		if (new_euid != (uid_t) -1 && euid != new_euid)
-			euid = fsuid = new_euid;
+			euid = new_euid;
 		if (new_suid != (uid_t) -1)
 			suid = new_suid;
-		if (syscall_number == __NR_setresuid)
-			fsuid = euid;
-		ret_value = service_syscall(ht, __VU_setresfuid)(ruid, euid, suid, fsuid, vuht_get_private_data(ht));
+		ret_value = service_syscall(ht, __VU_setresuid)(ruid, euid, suid, vuht_get_private_data(ht));
 		if (ret_value < 0)
 			sd->ret_value = -errno;
 		else
@@ -209,16 +207,16 @@ static void wi_setresuid(struct vuht_entry_t *ht, struct syscall_descriptor_t *s
 	}
 }
 
-static void wi_setresgid(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
+void wi_setresgid(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	int nested = sd->extra->nested;
 	if (ht) {
 		int syscall_number = sd->syscall_number;
 		uid_t euid;
-		gid_t rgid, egid, sgid, fsgid;
+		gid_t rgid, egid, sgid;
 		gid_t new_rgid, new_egid, new_sgid;
 		int ret_value = -1;
-		service_syscall(ht, __VU_getresfuid) (NULL, &euid, NULL, NULL, vuht_get_private_data(ht));
-		service_syscall(ht, __VU_getresfgid) (&rgid, &egid, &sgid, &fsgid, vuht_get_private_data(ht));
+		service_syscall(ht, __VU_getresuid) (NULL, &euid, NULL, vuht_get_private_data(ht));
+		service_syscall(ht, __VU_getresgid) (&rgid, &egid, &sgid, vuht_get_private_data(ht));
 		switch (syscall_number) {
 			case __NR_setgid:
 				new_rgid = -1;
@@ -247,12 +245,10 @@ static void wi_setresgid(struct vuht_entry_t *ht, struct syscall_descriptor_t *s
 		if (new_rgid != (gid_t) -1)
 			rgid = new_rgid;
 		if (new_egid != (gid_t) -1 && egid != new_egid)
-			egid = fsgid = new_egid;
+			egid = new_egid;
 		if (new_sgid != (gid_t) -1)
 			sgid = new_sgid;
-		if (syscall_number == __NR_setresgid)
-			fsgid = egid;
-		ret_value = service_syscall(ht, __VU_setresfgid)(rgid, egid, sgid, fsgid, vuht_get_private_data(ht));
+		ret_value = service_syscall(ht, __VU_setresgid)(rgid, egid, sgid, vuht_get_private_data(ht));
 		if (ret_value < 0)
 			sd->ret_value = -errno;
 		else
@@ -266,84 +262,17 @@ static void wi_setresgid(struct vuht_entry_t *ht, struct syscall_descriptor_t *s
 	}
 }
 
-static void wi_setfsuid(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
-	int nested = sd->extra->nested;
-	uid_t new_fsuid = sd->syscall_args[0];
-	if (ht) {
-		uid_t ruid, euid, suid, fsuid;
-		service_syscall(ht, __VU_getresfuid)(&ruid, &euid, &suid, &fsuid, vuht_get_private_data(ht));
-		sd->ret_value = fsuid;
-		if (new_fsuid != (uid_t ) -1)
-			service_syscall(ht, __VU_setresfuid)(ruid, euid, suid, new_fsuid, vuht_get_private_data(ht));
-		sd->action = SKIPIT;
-	} else if (nested) {
-		if (new_fsuid != (uid_t ) -1) {
-			sd->ret_value = -ENOSYS;
-			sd->action = SKIPIT;
-		} else {
-			uid_t ruid, euid, suid, fsuid;
-			vu_uidgid_getresfuid(&ruid, &euid, &suid, &fsuid);
-			sd->ret_value = fsuid;
-		}
-	} else { // !ht && !nested
-		sd->action = DOIT_CB_AFTER;
-	}
-}
-
-static void wi_setfsgid(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
-	int nested = sd->extra->nested;
-	gid_t new_fsgid = sd->syscall_args[0];
-	if (ht) {
-		gid_t rgid, egid, sgid, fsgid;
-		service_syscall(ht, __VU_getresfgid)(&rgid, &egid, &sgid, &fsgid, vuht_get_private_data(ht));
-		sd->ret_value = fsgid;
-		if (new_fsgid != (gid_t ) -1)
-			service_syscall(ht, __VU_setresfgid)(rgid, egid, sgid, new_fsgid, vuht_get_private_data(ht));
-		sd->action = SKIPIT;
-	} else if (nested) {
-		gid_t new_fsgid = sd->syscall_args[0];
-		if (new_fsgid != (gid_t ) -1) {
-			sd->ret_value = -ENOSYS;
-			sd->action = SKIPIT;
-		} else {
-			gid_t rgid, egid, sgid, fsgid;
-			vu_uidgid_getresfgid(&rgid, &egid, &sgid, &fsgid);
-			sd->ret_value = fsgid;
-		}
-	} else { // !ht && !nested
-		sd->action = DOIT_CB_AFTER;
-	}
-}
-
-/* in this way modules can provide only setresfuid and setresfgid */
-
-void wi_setresfuid(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
-	int syscall_number = sd->syscall_number;
-	if (syscall_number == __NR_setfsuid)
-		wi_setfsuid(ht, sd);
-	else
-		wi_setresuid(ht, sd);
-}
-
-void wi_setresfgid(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
-	int syscall_number = sd->syscall_number;
-	if (syscall_number == __NR_setfsgid)
-		wi_setfsgid(ht, sd);
-	else
-		wi_setresgid(ht, sd);
-}
-
-void wo_setresfuid(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
+void wo_setresuid(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	sd->ret_value = sd->orig_ret_value;
 	if (sd->ret_value == 0) {
 		/* if the real system call succeeded, update vu_uidgid */
 		int syscall_number = sd->syscall_number;
-		uid_t ruid, euid, suid, fsuid, newfsuid;
-		vu_uidgid_getresfuid(&ruid, &euid, &suid, &fsuid);
+		uid_t ruid, euid, suid;
+		vu_uidgid_getresuid(&ruid, &euid, &suid);
 		switch (syscall_number) {
 			case __NR_setuid:
 				if (euid == 0)
-					euid = ruid = suid = fsuid = sd->syscall_args[0];
+					euid = ruid = suid = sd->syscall_args[0];
 				else
 					euid = sd->syscall_args[0];
 				break;
@@ -356,30 +285,24 @@ void wo_setresfuid(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 				euid = sd->syscall_args[1];
 				suid = sd->syscall_args[2];
 				break;
-			case __NR_setfsuid:
-				newfsuid = sd->syscall_args[0];
-				if (euid == 0 || newfsuid == ruid || newfsuid == euid
-						|| newfsuid == suid || newfsuid == fsuid)
-					fsuid = newfsuid;
-				break;
 		}
-		vu_uidgid_setresfuid(ruid, euid, suid, fsuid);
+		vu_uidgid_setresuid(ruid, euid, suid);
 	}
 }
 
-void wo_setresfgid(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
+void wo_setresgid(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	sd->ret_value = sd->orig_ret_value;
 	if (sd->ret_value == 0) {
 		/* if the real system call succeeded, update vu_uidgid */
 		int syscall_number = sd->syscall_number;
 		uid_t euid;
-		gid_t rgid, egid, sgid, fsgid, newfsgid;
-		vu_uidgid_getresfuid(NULL, &euid, NULL, NULL);
-		vu_uidgid_getresfgid(&rgid, &egid, &sgid, &fsgid);
+		gid_t rgid, egid, sgid;
+		vu_uidgid_getresuid(NULL, &euid, NULL);
+		vu_uidgid_getresgid(&rgid, &egid, &sgid);
 		switch (syscall_number) {
 			case __NR_setgid:
 				if (euid == 0)
-					egid = rgid = sgid = fsgid = sd->syscall_args[0];
+					egid = rgid = sgid = sd->syscall_args[0];
 				else
 					egid = sd->syscall_args[0];
 				break;
@@ -392,14 +315,8 @@ void wo_setresfgid(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 				egid = sd->syscall_args[1];
 				sgid = sd->syscall_args[2];
 				break;
-			case __NR_setfsgid:
-				newfsgid = sd->syscall_args[0];
-				if (egid == 0 || newfsgid == rgid || newfsgid == egid
-						|| newfsgid == sgid || newfsgid == fsgid)
-					fsgid = newfsgid;
-				break;
 		}
-		vu_uidgid_setresfgid(rgid, egid, sgid, fsgid);
+		vu_uidgid_setresgid(rgid, egid, sgid);
 	}
 }
 
@@ -439,3 +356,18 @@ void wo_setgroups(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	}
 }
 
+void wi_setfsuid(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
+	int nested = sd->extra->nested;
+	if (!nested) {
+		sd->ret_value = geteuid();
+		sd->action = SKIPIT;
+	}
+}
+
+void wi_setfsgid(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
+	int nested = sd->extra->nested;
+	if (!nested) {
+		sd->ret_value = getegid();
+		sd->action = SKIPIT;
+	}
+}

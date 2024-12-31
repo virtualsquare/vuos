@@ -24,7 +24,6 @@
 #include <limits.h>
 #include <string.h>
 #include <sys/types.h>
-#include <sys/fsuid.h>
 #include <xcommon.h>
 #include <vu_log.h>
 #include <vu_inheritance.h>
@@ -33,56 +32,48 @@
 /* In Linux all uid/gid are defined per thread level */
 /* file system entry */
 struct vu_uidgid_t {
-	uid_t ruid, euid, suid, fsuid;
-	gid_t rgid, egid, sgid, fsgid;
+	uid_t ruid, euid, suid;
+	gid_t rgid, egid, sgid;
 	int supgid_size;
 	gid_t supgid[];
 };
 
 static __thread struct vu_uidgid_t *vu_uidgid = NULL;
 
-void vu_uidgid_getresfuid(uid_t *ruid, uid_t *euid, uid_t *suid, uid_t *fsuid) {
+void vu_uidgid_getresuid(uid_t *ruid, uid_t *euid, uid_t *suid) {
 	if (ruid != NULL)
 		*ruid = vu_uidgid->ruid;
 	if (euid != NULL)
 		*euid = vu_uidgid->euid;
 	if (suid != NULL)
 		*suid = vu_uidgid->suid;
-	if (fsuid != NULL)
-		*fsuid = vu_uidgid->fsuid;
 }
 
-void vu_uidgid_setresfuid(const uid_t ruid, const uid_t euid, const uid_t suid, const uid_t fsuid) {
+void vu_uidgid_setresuid(const uid_t ruid, const uid_t euid, const uid_t suid) {
 	if (ruid != (uid_t) -1)
 		vu_uidgid->ruid = ruid;
 	if (euid != (uid_t) -1)
 		vu_uidgid->euid = euid;
 	if (suid != (uid_t) -1)
 		vu_uidgid->suid = suid;
-	if (fsuid != (uid_t) -1)
-		vu_uidgid->fsuid = fsuid;
 }
 
-void vu_uidgid_getresfgid(gid_t *rgid, gid_t *egid, gid_t *sgid, gid_t *fsgid) {
+void vu_uidgid_getresgid(gid_t *rgid, gid_t *egid, gid_t *sgid) {
 	if (rgid != NULL)
 		*rgid = vu_uidgid->rgid;
 	if (egid != NULL)
 		*egid = vu_uidgid->egid;
 	if (sgid != NULL)
 		*sgid = vu_uidgid->sgid;
-	if (fsgid != NULL)
-		*fsgid = vu_uidgid->fsgid;
 }
 
-void vu_uidgid_setresfgid(const gid_t rgid, const gid_t egid, const gid_t sgid, const gid_t fsgid) {
+void vu_uidgid_setresgid(const gid_t rgid, const gid_t egid, const gid_t sgid) {
 	if (rgid != (gid_t) -1)
 		vu_uidgid->rgid = rgid;
 	if (egid != (gid_t) -1)
 		vu_uidgid->egid = egid;
 	if (sgid != (gid_t) -1)
 		vu_uidgid->sgid = sgid;
-	if (fsgid != (gid_t) -1)
-		vu_uidgid->fsgid = fsgid;
 }
 
 int vu_uidgid_getgroups(int size, gid_t list[]) {
@@ -122,8 +113,6 @@ static void vu_uidgid_create(void) {
 	fatal(newuidgid);
 	getresuid(&newuidgid->ruid, &newuidgid->euid, &newuidgid->suid);
 	getresgid(&newuidgid->rgid, &newuidgid->egid, &newuidgid->sgid);
-	newuidgid->fsuid = setfsuid(-1);
-	newuidgid->fsgid = setfsgid(-1);
 	newuidgid->supgid_size = supgid_size;
 	if (getgroups(supgid_size, newuidgid->supgid) < 0)
 		warning(NULL);

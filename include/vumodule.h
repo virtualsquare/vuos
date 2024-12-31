@@ -130,10 +130,10 @@ ssize_t VU_SYSNAME(name, llistxattr) (const char *path, \
 		char *list, size_t size, int fd, void *fdprivate); \
 int VU_SYSNAME(name, lremovexattr) (const char *path, const char *name, int fd, void *fdprivate); \
 int VU_SYSNAME(name, epoll_ctl) (int epfd, int op, int fd, struct epoll_event *event, void *fdprivate); \
-int VU_SYSNAME(name, getresfuid) (uid_t *ruid, uid_t *euid, uid_t *suid, uid_t *fsuid, void *private); \
-int VU_SYSNAME(name, getresfgid) (gid_t *rgid, gid_t *egid, gid_t *sgid, gid_t *fsgid, void *private); \
-int VU_SYSNAME(name, setresfuid) (uid_t ruid, uid_t euid, uid_t suid, uid_t fsuid, void *private); \
-int VU_SYSNAME(name, setresfgid) (gid_t rgid, gid_t egid, gid_t sgid, gid_t fsgid, void *private); \
+int VU_SYSNAME(name, getresuid) (uid_t *ruid, uid_t *euid, uid_t *suid, void *private); \
+int VU_SYSNAME(name, getresgid) (gid_t *rgid, gid_t *egid, gid_t *sgid, void *private); \
+int VU_SYSNAME(name, setresuid) (uid_t ruid, uid_t euid, uid_t suid, void *private); \
+int VU_SYSNAME(name, setresgid) (gid_t rgid, gid_t egid, gid_t sgid, void *private); \
 int VU_SYSNAME(name, socket) (int domain, int type, int protocol, void **fdprivate); \
 int VU_SYSNAME(name, bind) (int sockfd, const struct sockaddr *addr, socklen_t addrlen, void *fdprivate); \
 int VU_SYSNAME(name, connect) (int sockfd, const struct sockaddr *addr, socklen_t addrlen, void *fdprivate); \

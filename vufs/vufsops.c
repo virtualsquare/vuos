@@ -28,7 +28,6 @@
 #include <string.h>
 #include <sys/syscall.h>
 #include <sys/sysmacros.h>
-#include <sys/fsuid.h>
 #include <pthread.h>
 #include <vufstat.h>
 #include <vufs.h>
@@ -136,8 +135,8 @@ static void vufs_newopenfilestat(struct vufs_t *vufs, const char *path, int fd, 
 	struct vu_stat vstat;
 	struct vu_stat newvstat;
 	uint32_t mask;
-	newvstat.st_uid = setfsuid(-1);
-	newvstat.st_gid = setfsgid(-1); // XXX TBD setgid bit on dir
+	newvstat.st_uid = geteuid();
+	newvstat.st_gid = getegid(); // XXX TBD setgid bit on dir
 	newvstat.st_mode = mode & ~vu_mod_getumask();
 	log_if_err(fchown, fchown(fd, newvstat.st_uid, newvstat.st_gid));
 	if (fchmod(fd, newvstat.st_mode & ~S_IFMT) < 0)
@@ -150,9 +149,9 @@ static void vufs_newopenfilestat(struct vufs_t *vufs, const char *path, int fd, 
 static void vufs_newfilestat(struct vufs_t *vufs, const char *path, struct vu_stat *newvstat, uint32_t mask, mode_t mode) {
 	struct vu_stat vstat;
 	if ((mask & VUFSTAT_UID) == 0)
-		newvstat->st_uid = setfsuid(-1);
+		newvstat->st_uid = geteuid();
 	if ((mask & VUFSTAT_GID) == 0)
-		newvstat->st_gid = setfsgid(-1); // XXX TBD setgid bit on dir
+		newvstat->st_gid = getegid(); // XXX TBD setgid bit on dir
 	if ((mask & VUFSTAT_MODE) == 0)
 		newvstat->st_mode = mode & ~vu_mod_getumask();
 	log_if_err(fchownat, fchownat(vufs->vdirfd, path, newvstat->st_uid, newvstat->st_gid, AT_EMPTY_PATH));

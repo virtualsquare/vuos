@@ -28,7 +28,6 @@
 #include <errno.h>
 #include <string.h>
 #include <pthread.h>
-#include <sys/fsuid.h>
 
 VU_PROTOTYPES(unrealuidgid)
 
@@ -39,8 +38,8 @@ VU_PROTOTYPES(unrealuidgid)
 
 struct vu_uid_gid_t {
 	pthread_rwlock_t lock;
-	uid_t ruid, euid, suid, fsuid;
-	gid_t rgid, egid, sgid, fsgid;
+	uid_t ruid, euid, suid;
+	gid_t rgid, egid, sgid;
 	int ngroups;
 	gid_t *groups;
 	size_t count;
@@ -54,8 +53,6 @@ static void vu_uid_gid_create(void) {
 	new = malloc(sizeof(struct vu_uid_gid_t));
 	getresuid(&new->ruid, &new->euid, &new->suid);
 	getresgid(&new->rgid, &new->egid, &new->sgid);
-	new->fsuid = setfsuid(-1);
-	new->fsgid = setfsgid(-1);
 	new->count = 1;
 	new->ngroups = getgroups(0, NULL);
 	new->groups = malloc(new->ngroups * sizeof(gid_t));
@@ -73,11 +70,9 @@ static void vu_uid_gid_modify_lock(void) {
 		new->ruid = vu_uid_gid->ruid;
 		new->euid = vu_uid_gid->euid;
 		new->suid = vu_uid_gid->suid;
-		new->fsuid = vu_uid_gid->fsuid;
 		new->rgid = vu_uid_gid->rgid;
 		new->egid = vu_uid_gid->egid;
 		new->sgid = vu_uid_gid->sgid;
-		new->fsgid = vu_uid_gid->fsgid;
 		new->ngroups = vu_uid_gid->ngroups;
 		if (new->ngroups <= 0)
 			new->groups = NULL;
@@ -94,61 +89,50 @@ static void vu_uid_gid_modify_lock(void) {
 	}
 }
 
-int vu_unrealuidgid_setresfuid(uid_t ruid, uid_t euid, uid_t suid, uid_t fsuid, void *private) {
+int vu_unrealuidgid_setresuid(uid_t ruid, uid_t euid, uid_t suid, void *private) {
 	if (vu_uid_gid == NULL)
 		vu_uid_gid_create();
 	vu_uid_gid_modify_lock();
 	if (ruid != (uid_t) -1) vu_uid_gid->ruid = ruid;
 	if (euid != (uid_t) -1) vu_uid_gid->euid = euid;
 	if (suid != (uid_t) -1) vu_uid_gid->suid = suid;
-	if (fsuid != (uid_t) -1) vu_uid_gid->fsuid = fsuid;
 	pthread_rwlock_unlock(&vu_uid_gid->lock);
 	return 0;
 }
 
-int vu_unrealuidgid_getresfuid(uid_t *ruid, uid_t *euid, uid_t *suid,
-		uid_t *fsuid, void *private) {
+int vu_unrealuidgid_getresuid(uid_t *ruid, uid_t *euid, uid_t *suid, void *private) {
 	if (vu_uid_gid != NULL) {
 		pthread_rwlock_rdlock(&vu_uid_gid->lock);
+
 		if (ruid != NULL) *ruid = vu_uid_gid->ruid;
 		if (euid != NULL) *euid = vu_uid_gid->euid;
 		if (suid != NULL) *suid = vu_uid_gid->suid;
-		if (fsuid != NULL) *fsuid = vu_uid_gid->fsuid;
 		pthread_rwlock_unlock(&vu_uid_gid->lock);
-	} else {
-		if (fsuid != NULL)
-			*fsuid = setfsuid(-1);
+	} else
 		getresuid(ruid, euid, suid);
-	}
 	return 0;
 }
 
-int vu_unrealuidgid_setresfgid(gid_t rgid, gid_t egid, gid_t sgid, gid_t fsgid, void *private) {
+int vu_unrealuidgid_setresgid(gid_t rgid, gid_t egid, gid_t sgid, void *private) {
 	if (vu_uid_gid == NULL)
 		vu_uid_gid_create();
 	vu_uid_gid_modify_lock();
 	if (rgid != (gid_t) -1) vu_uid_gid->rgid = rgid;
 	if (egid != (gid_t) -1) vu_uid_gid->egid = egid;
 	if (sgid != (gid_t) -1) vu_uid_gid->sgid = sgid;
-	if (fsgid != (gid_t) -1) vu_uid_gid->fsgid = fsgid;
 	pthread_rwlock_unlock(&vu_uid_gid->lock);
 	return 0;
 }
 
-int vu_unrealuidgid_getresfgid(gid_t *rgid, gid_t *egid, gid_t *sgid,
-		gid_t *fsgid, void *private) {
+int vu_unrealuidgid_getresgid(gid_t *rgid, gid_t *egid, gid_t *sgid, void *private) {
 	if (vu_uid_gid != NULL) {
 		pthread_rwlock_rdlock(&vu_uid_gid->lock);
 		if (rgid != NULL) *rgid = vu_uid_gid->rgid;
 		if (egid != NULL) *egid = vu_uid_gid->egid;
 		if (sgid != NULL) *sgid = vu_uid_gid->sgid;
-		if (fsgid != NULL) *fsgid = vu_uid_gid->fsgid;
 		pthread_rwlock_unlock(&vu_uid_gid->lock);
-	} else {
-		if (fsgid != NULL)
-			*fsgid = setfsgid(-1);
+	} else
 		getresgid(rgid, egid, sgid);
-	}
 	return 0;
 }
 
@@ -198,12 +182,12 @@ static void vu_uid_gid_exec(void *arg) {
 	struct mod_inheritance_exec_arg *mod_exec = arg;
 	if (mod_exec->exec_uid != (uid_t) -1) {
 		uid_t setuid = mod_exec->exec_uid;
-		vu_unrealuidgid_setresfuid(-1, setuid, setuid, setuid, NULL);
+		vu_unrealuidgid_setresuid(-1, setuid, setuid, NULL);
 		mod_exec->exec_uid = (uid_t) -1;
 	}
 	if (mod_exec->exec_gid != (gid_t) -1) {
 		gid_t setgid = mod_exec->exec_gid;
-		vu_unrealuidgid_setresfgid(-1, setgid, setgid, setgid, NULL);
+		vu_unrealuidgid_setresgid(-1, setgid, setgid, NULL);
 		mod_exec->exec_gid = (gid_t) -1;
 	}
 }
