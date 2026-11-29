@@ -202,8 +202,12 @@ void rewrite_syspath(struct syscall_descriptor_t *sd, char *newpath) {
 			type = path_check_exceptions(syscall_number, sd->syscall_args);
 		if (type & ARCH_TYPE_IS_AT)
 			patharg++;
-		sd->syscall_args[patharg] = vu_push(sd, newpath, strlen(newpath) + 1);
+		rewrite_syspath_arg(sd, patharg, newpath);
 	}
+}
+
+void rewrite_syspath_arg(struct syscall_descriptor_t *sd, int argno, char *newpath) {
+	sd->syscall_args[argno] = vu_push(sd, newpath, strlen(newpath) + 1);
 }
 
 /* canonicalize's helper functions */
