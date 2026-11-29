@@ -592,6 +592,22 @@ void wi_utimensat(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	}
 }
 
+/* link/rename (and their *at variants) have two pathnames: the core
+ * rewrites only the new/dst path (patharg). When the new path is not virtual
+ * (ht == NULL) the kernel processes the syscall, so the old/src path must be
+ * canonicalized and rewritten too (e.g. in a virtual chroot) */
+static void rewrite_oldpath(struct syscall_descriptor_t *sd, int dirfd, int oldarg) {
+	uint8_t need_rewrite = 0;
+	epoch_t e = set_vepoch(sd->extra->epoch);
+	char *oldpath = get_path(dirfd, sd->syscall_args[oldarg], NULL, 0, &need_rewrite, VU_NOT_NESTED);
+	set_vepoch(e);
+	if (oldpath != NULL) {
+		if (vu_fs_is_chroot() || need_rewrite)
+			rewrite_syspath_arg(sd, oldarg, oldpath);
+		xfree(oldpath);
+	}
+}
+
 /*  link, linkat */
 void wi_link(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	if (ht) {
@@ -644,6 +660,14 @@ void wi_link(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		}
 		/* store results */
 		sd->ret_value = ret_value;
+	} else if (!sd->extra->nested) {
+		switch (sd->syscall_number) {
+			case __NR_link: rewrite_oldpath(sd, AT_FDCWD, 0);
+											break;
+			case __NR_linkat: rewrite_oldpath(sd, sd->syscall_args[0], 1);
+												break;
+      default: default_nosys(sd);
+    }
 	}
 }
 
@@ -729,6 +753,15 @@ void wi_rename(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		}
 		/* store results */
 		sd->ret_value = ret_value;
+	} else if (!sd->extra->nested) {
+		switch (sd->syscall_number) {
+			case __NR_rename: rewrite_oldpath(sd, AT_FDCWD, 0);
+												break;
+			case __NR_renameat: 
+			case __NR_renameat2: rewrite_oldpath(sd, sd->syscall_args[0], 1);
+													 break;
+      default: default_nosys(sd);
+    }
 	}
 }
 
