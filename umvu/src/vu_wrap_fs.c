@@ -599,14 +599,24 @@ void wi_utimensat(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
  * canonicalized and rewritten too (e.g. in a virtual chroot) */
 static void rewrite_oldpath(struct syscall_descriptor_t *sd, int dirfd, int oldarg, int flags) {
 	uint8_t need_rewrite = 0;
+	struct vuht_entry_t *htold;
 	epoch_t e = set_vepoch(sd->extra->epoch);
 	char *oldpath = get_path(dirfd, sd->syscall_args[oldarg], NULL, flags, &need_rewrite, VU_NOT_NESTED);
-	set_vepoch(e);
-	if (oldpath != NULL) {
-		if (vu_fs_is_chroot() || need_rewrite)
-			rewrite_syspath_arg(sd, oldarg, oldpath);
-		xfree(oldpath);
+	if (oldpath == NULL) {
+		set_vepoch(e);
+		return;
 	}
+	htold = vuht_pick(CHECKPATH, oldpath, NULL, 0);
+	vuht_drop(htold);
+	set_vepoch(e);
+	if (htold != NULL) {
+		/* oldpath is virtual, newpath is not: as for paths on different
+		 * mounted partitions, return EXDEV */
+		sd->action = SKIPIT;
+		sd->ret_value = -EXDEV;
+	} else if (vu_fs_is_chroot() || need_rewrite)
+		rewrite_syspath_arg(sd, oldarg, oldpath);
+	xfree(oldpath);
 }
 
 /*  link, linkat */
