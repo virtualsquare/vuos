@@ -42,6 +42,7 @@
 #include <vu_execute.h>
 #include <service.h>
 #include <path_utils.h>
+#include <canonicalize.h>
 #include <vu_wrapper_utils.h>
 #include <vu_access_emu.h>
 
@@ -596,10 +597,10 @@ void wi_utimensat(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
  * rewrites only the new/dst path (patharg). When the new path is not virtual
  * (ht == NULL) the kernel processes the syscall, so the old/src path must be
  * canonicalized and rewritten too (e.g. in a virtual chroot) */
-static void rewrite_oldpath(struct syscall_descriptor_t *sd, int dirfd, int oldarg) {
+static void rewrite_oldpath(struct syscall_descriptor_t *sd, int dirfd, int oldarg, int flags) {
 	uint8_t need_rewrite = 0;
 	epoch_t e = set_vepoch(sd->extra->epoch);
-	char *oldpath = get_path(dirfd, sd->syscall_args[oldarg], NULL, 0, &need_rewrite, VU_NOT_NESTED);
+	char *oldpath = get_path(dirfd, sd->syscall_args[oldarg], NULL, flags, &need_rewrite, VU_NOT_NESTED);
 	set_vepoch(e);
 	if (oldpath != NULL) {
 		if (vu_fs_is_chroot() || need_rewrite)
@@ -610,6 +611,9 @@ static void rewrite_oldpath(struct syscall_descriptor_t *sd, int dirfd, int olda
 
 /*  link, linkat */
 void wi_link(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
+	/* linkat dereferences oldpath if it is a symlink only if AT_SYMLINK_FOLLOW */
+	int followlink = (sd->syscall_number == __NR_linkat &&
+			(sd->syscall_args[4] & AT_SYMLINK_FOLLOW)) ? FOLLOWLINK : 0;
 	if (ht) {
 		int nested = sd->extra->nested;
 		int syscall_number = sd->syscall_number;
@@ -636,7 +640,7 @@ void wi_link(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		}
 		e = set_vepoch(sd->extra->epoch);
 		/* old/src path must be canonicalized */
-		oldpath = get_path(dirfd, oldaddr, NULL, 0, NULL, nested);
+		oldpath = get_path(dirfd, oldaddr, NULL, followlink, NULL, nested);
 		if (oldpath == NULL) {
 			sd->ret_value = -errno;
 			set_vepoch(e);
@@ -662,9 +666,9 @@ void wi_link(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		sd->ret_value = ret_value;
 	} else if (!sd->extra->nested) {
 		switch (sd->syscall_number) {
-			case __NR_link: rewrite_oldpath(sd, AT_FDCWD, 0);
+			case __NR_link: rewrite_oldpath(sd, AT_FDCWD, 0, 0);
 											break;
-			case __NR_linkat: rewrite_oldpath(sd, sd->syscall_args[0], 1);
+			case __NR_linkat: rewrite_oldpath(sd, sd->syscall_args[0], 1, followlink);
 												break;
       default: default_nosys(sd);
     }
@@ -755,10 +759,10 @@ void wi_rename(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		sd->ret_value = ret_value;
 	} else if (!sd->extra->nested) {
 		switch (sd->syscall_number) {
-			case __NR_rename: rewrite_oldpath(sd, AT_FDCWD, 0);
+			case __NR_rename: rewrite_oldpath(sd, AT_FDCWD, 0, 0);
 												break;
-			case __NR_renameat: 
-			case __NR_renameat2: rewrite_oldpath(sd, sd->syscall_args[0], 1);
+			case __NR_renameat:
+			case __NR_renameat2: rewrite_oldpath(sd, sd->syscall_args[0], 1, 0);
 													 break;
       default: default_nosys(sd);
     }
