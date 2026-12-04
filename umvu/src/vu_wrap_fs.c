@@ -594,6 +594,15 @@ void wi_utimensat(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	}
 }
 
+/* is the path argument at addr an empty string? */
+static int is_empty_path(uintptr_t addr, int nested) {
+	char firstchar;
+	if (nested)
+		return *((char *) addr) == 0;
+	else
+		return umvu_peek_data(addr, &firstchar, 1) == 0 && firstchar == 0;
+}
+
 /* link/rename (and their *at variants) have two pathnames: the core
  * rewrites only the new/dst path (patharg). When the new path is not virtual
  * (ht == NULL) the kernel processes the syscall, so the old/src path must be
@@ -615,6 +624,9 @@ static void rewrite_oldpath(struct syscall_descriptor_t *sd, int dirfd, int olda
 		 * mounted partitions, return EXDEV */
 		sd->action = SKIPIT;
 		sd->ret_value = -EXDEV;
+	} else if ((flags & PERMIT_EMPTY_PATH) && is_empty_path(sd->syscall_args[oldarg], VU_NOT_NESTED)) {
+		/* AT_EMPTY_PATH and empty oldpath: the kernel uses dirfd,
+		 * oldpath must not be rewritten */
 	} else if (vu_fs_is_chroot() || need_rewrite)
 		rewrite_syspath_arg(sd, oldarg, oldpath);
 	xfree(oldpath);
@@ -622,9 +634,16 @@ static void rewrite_oldpath(struct syscall_descriptor_t *sd, int dirfd, int olda
 
 /*  link, linkat */
 void wi_link(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
-	/* linkat dereferences oldpath if it is a symlink only if AT_SYMLINK_FOLLOW */
-	int followlink = (sd->syscall_number == __NR_linkat &&
-			(sd->syscall_args[4] & AT_SYMLINK_FOLLOW)) ? FOLLOWLINK : 0;
+	int pathflags = 0;
+	if (sd->syscall_number == __NR_linkat) {
+		/* linkat dereferences oldpath if it is a symlink only if AT_SYMLINK_FOLLOW */
+		if (sd->syscall_args[4] & AT_SYMLINK_FOLLOW)
+			pathflags |= FOLLOWLINK;
+		/* AT_EMPTY_PATH: an empty oldpath refers to the file open as olddirfd.
+		 * get_path returns the path of that file */
+		if (sd->syscall_args[4] & AT_EMPTY_PATH)
+			pathflags |= PERMIT_EMPTY_PATH;
+	}
 	if (ht) {
 		int nested = sd->extra->nested;
 		int syscall_number = sd->syscall_number;
@@ -651,7 +670,7 @@ void wi_link(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		}
 		e = set_vepoch(sd->extra->epoch);
 		/* old/src path must be canonicalized */
-		oldpath = get_path(dirfd, oldaddr, NULL, followlink, NULL, nested);
+		oldpath = get_path(dirfd, oldaddr, NULL, pathflags, NULL, nested);
 		if (oldpath == NULL) {
 			sd->ret_value = -errno;
 			set_vepoch(e);
@@ -679,7 +698,7 @@ void wi_link(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		switch (sd->syscall_number) {
 			case __NR_link: rewrite_oldpath(sd, AT_FDCWD, 0, 0);
 											break;
-			case __NR_linkat: rewrite_oldpath(sd, sd->syscall_args[0], 1, followlink);
+			case __NR_linkat: rewrite_oldpath(sd, sd->syscall_args[0], 1, pathflags);
 												break;
 			default: default_nosys(sd);
 		}

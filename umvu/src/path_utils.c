@@ -117,6 +117,9 @@ static inline int is_at_empty_path(int syscall_number, syscall_arg_t *args) {
 		case __NR_unlinkat:
 		case __NR_readlinkat:
 			return 0;
+		case __NR_linkat:
+			/* AT_EMPTY_PATH refers to oldpath (see wi_link), not to newpath */
+			return 0;
 		case __NR_statx:
 			return (args[2] & AT_EMPTY_PATH);
 		default:
