@@ -106,6 +106,10 @@ int path_check_exceptions(int syscall_number, syscall_arg_t *args) {
 	 If the path is empty these system calls operate on the dirfd file */
 static inline int is_at_empty_path(int syscall_number, syscall_arg_t *args) {
 	int nargs = vu_arch_table_nargs(syscall_number);
+	/* only system calls of type 3 have a flags argument
+		 (e.g. for mkdirat or renameat the last argument is a mode or a pathname) */
+	if (vu_arch_table_type(syscall_number) != 3)
+		return 0;
 	switch (syscall_number) {
 		case __NR_openat:
 		case __NR_open:
