@@ -448,7 +448,7 @@ void wi_lchown(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	}
 }
 
-/* chmod fchmod fchmodat */
+/* chmod fchmod fchmodat fchmodat2 */
 void wi_chmod(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	if (ht) {
 		/* standard args */
@@ -457,8 +457,8 @@ void wi_chmod(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		int ret_value;
 		/* args */
 		mode_t mode;
-		/* __NR_fchmodat flag AT_SYMLINK_NOFOLLOW has been already
-			 processes by the path resolution */
+		/* __NR_fchmodat2 flag AT_SYMLINK_NOFOLLOW has been already
+			 processes by the path resolution (fchmodat has no flags) */
 		int sfd = -1;
 		void *private = NULL;
 		/* fetch args */
