@@ -680,8 +680,8 @@ void wi_link(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 											break;
 			case __NR_linkat: rewrite_oldpath(sd, sd->syscall_args[0], 1, followlink);
 												break;
-      default: default_nosys(sd);
-    }
+			default: default_nosys(sd);
+		}
 	}
 }
 
@@ -774,8 +774,8 @@ void wi_rename(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 			case __NR_renameat:
 			case __NR_renameat2: rewrite_oldpath(sd, sd->syscall_args[0], 1, 0);
 													 break;
-      default: default_nosys(sd);
-    }
+			default: default_nosys(sd);
+		}
 	}
 }
 
