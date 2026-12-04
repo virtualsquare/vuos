@@ -18,6 +18,7 @@
  *
  */
 
+#include <stdio.h>
 #include <unistd.h>
 #include <stdlib.h>
 #include <errno.h>
@@ -46,6 +47,10 @@
 #include <vu_wrapper_utils.h>
 #include <vu_slow_calls.h>
 
+#ifndef PIDFD_THREAD
+#define PIDFD_THREAD O_EXCL
+#endif
+
 /* open, creat, openat */
 /* all open files are registered in the file tables.
  * if the file is virtualized:
@@ -71,7 +76,7 @@ void wi_open(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		switch (syscall_number) {
 			case __NR_open:
 				flags = sd->syscall_args[1];
-				mode = (flags & O_CREAT) || (flags & O_TMPFILE) ?
+				mode = (flags & O_CREAT) || (flags & O_TMPFILE) == O_TMPFILE ?
 					sd->syscall_args[2] : 0;
 				break;
 			case __NR_creat:
@@ -80,7 +85,7 @@ void wi_open(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 				break;
 			case __NR_openat:
 				flags = sd->syscall_args[2];
-				mode = (flags & O_CREAT) || (flags & O_TMPFILE) ?
+				mode = (flags & O_CREAT) || (flags & O_TMPFILE) == O_TMPFILE ?
 					sd->syscall_args[3] : 0;
 				break;
 			default: default_nosys(sd);
@@ -126,6 +131,33 @@ void wi_open(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		sd->action = DOIT_CB_AFTER;
 }
 
+/* stat of a real file open by the user process (or by umvu, if nested).
+ * Not nested: the stat of /proc/<tid>/fd/<fd> (default), or (FD_STAT_PIDFD)
+ * fstat of a copy of the file descriptor (pidfd_open + pidfd_getfd) */
+static int fd_stat(int fd, int nested, struct vu_stat *buf) {
+	if (nested)
+		return r_fstat(fd, buf);
+	else {
+#ifdef FD_STAT_PIDFD
+		int ret_value;
+		int pidfd = native_syscall(SYS_pidfd_open, umvu_gettid(), PIDFD_THREAD);
+		if (pidfd < 0)
+			return -1;
+		int lfd = native_syscall(SYS_pidfd_getfd, pidfd, fd, 0);
+		close(pidfd);
+		if (lfd < 0)
+			return -1;
+		ret_value = r_fstat(lfd, buf);
+		close(lfd);
+		return ret_value;
+#else
+		char procfdpath[64];
+		snprintf(procfdpath, sizeof(procfdpath), "/proc/%d/fd/%d", umvu_gettid(), fd);
+		return r_stat(procfdpath, buf);
+#endif
+	}
+}
+
 void wo_open(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	int fd = sd->orig_ret_value;
 	if (ht) {
@@ -147,19 +179,25 @@ void wo_open(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		 * (like openat, fstatat...) */
 		if (fd >= 0) {
 			struct vu_fnode_t *fnode;
-			int fdflags;
+			int flags;
 			int nested = sd->extra->nested;
 			switch (sd->syscall_number) {
-				case __NR_open: fdflags = sd->syscall_args[1] & O_CLOEXEC ? FD_CLOEXEC : 0;
+				case __NR_open: flags = sd->syscall_args[1];
 												break;
-				case __NR_openat: fdflags = sd->syscall_args[2] & O_CLOEXEC ? FD_CLOEXEC : 0;
+				case __NR_openat: flags = sd->syscall_args[2];
 													break;
-				default: fdflags = 0;
+				default: flags = 0;
 			}
-			if (sd->extra->statbuf.st_mode == 0) /* new file just created */
+			if ((flags & O_TMPFILE) == O_TMPFILE) {
+				/* O_TMPFILE: the new file has no name, sd->extra->path is its directory */
+				if (fd_stat(fd, nested, &sd->extra->statbuf) < 0) {
+					sd->extra->statbuf.st_mode = S_IFREG;
+					sd->extra->statbuf.st_size = 0;
+				}
+			} else if (sd->extra->statbuf.st_mode == 0) /* new file just created */
 				r_lstat(sd->extra->path, &sd->extra->statbuf);
 			fnode = vu_fnode_create(NULL, sd->extra->path, &sd->extra->statbuf, 0, -1, NULL);
-			vu_fd_set_fnode(fd, nested, fnode, fdflags);
+			vu_fd_set_fnode(fd, nested, fnode, flags & O_CLOEXEC ? FD_CLOEXEC : 0);
 		}
 	}
 	sd->ret_value = sd->orig_ret_value;
@@ -789,10 +827,6 @@ void wi_lseek(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 }
 
 #ifdef SPLICE_SUPPORT
-
-#ifndef PIDFD_THREAD
-#define PIDFD_THREAD O_EXCL
-#endif
 
 /* partial implementation of splice(2).
 	 off_in, off_out and flags args are currently ignored */
