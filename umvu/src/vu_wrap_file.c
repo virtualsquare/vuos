@@ -130,7 +130,8 @@ void wo_open(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	int fd = sd->orig_ret_value;
 	if (ht) {
 		struct vu_fnode_t *fnode = sd->inout;
-		int fdflags = sd->syscall_args[1] & O_CLOEXEC ? FD_CLOEXEC : 0;
+		/* wi_open has converted the call to openat: flags are in args[2] */
+		int fdflags = sd->syscall_args[2] & O_CLOEXEC ? FD_CLOEXEC : 0;
 		if (fd >= 0) {
 			/* the user process has opened the fake file in /tmp/.vu....
 			 * update the fdtable */
@@ -151,7 +152,7 @@ void wo_open(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 			switch (sd->syscall_number) {
 				case __NR_open: fdflags = sd->syscall_args[1] & O_CLOEXEC ? FD_CLOEXEC : 0;
 												break;
-				case __NR_openat: fdflags = sd->syscall_args[1] & O_CLOEXEC ? FD_CLOEXEC : 0;
+				case __NR_openat: fdflags = sd->syscall_args[2] & O_CLOEXEC ? FD_CLOEXEC : 0;
 													break;
 				default: fdflags = 0;
 			}
