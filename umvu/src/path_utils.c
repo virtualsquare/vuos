@@ -280,6 +280,17 @@ static mode_t vu_lmode(const char *pathname, void *private) {
 	return retval;
 }
 
+/* readlink for path resolution.
+ * NOTE (future work): non virtual symlinks are read by umvu itself, so
+ * /proc/self (and /proc/thread-self) refer to umvu, not to the user process.
+ * e.g. linkat(AT_FDCWD, "/proc/self/fd/N", ..., AT_SYMLINK_FOLLOW), the
+ * idiom to give a name to an O_TMPFILE file, works for real files (umvu does
+ * not rewrite the path, the kernel resolves it) but returns EXDEV for virtual
+ * files (/proc/<pid>/fd/N would refer to the umvu's copy in its tmp dir anyway).
+ * Planned solution: a vuproc module mounted on /proc providing the virtual view
+ * (self -> the user process, fd/N -> the paths of the umvu fd table, cwd, root,
+ * mounts...). No changes would be needed here: readlink is forwarded to the
+ * module managing the path. */
 static ssize_t vu_readlink(const char *pathname, char *buf, size_t bufsiz, void *private) {
 	struct vuht_entry_t *ht;
 	epoch_t e = get_vepoch();
