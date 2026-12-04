@@ -120,6 +120,23 @@ static inline int is_at_empty_path(int syscall_number, syscall_arg_t *args) {
 	}
 }
 
+/* AT_EMPTY_PATH is set and the pathname argument is an empty string:
+	 the system call operates on the file referred to by dirfd */
+int is_at_empty_syspath(struct syscall_descriptor_t *sd) {
+	int syscall_number = sd->syscall_number;
+	int patharg = vu_arch_table_patharg(syscall_number);
+	if (patharg >= 0) {
+		int type = vu_arch_table_type(syscall_number);
+		if (type == 3)
+			type = path_check_exceptions(syscall_number, sd->syscall_args);
+		if ((type & ARCH_TYPE_IS_AT) && is_at_empty_path(syscall_number, sd->syscall_args)) {
+			char firstchar;
+			return umvu_peek_data(sd->syscall_args[patharg + 1], &firstchar, 1) == 0 && firstchar == 0;
+		}
+	}
+	return 0;
+}
+
 /* get the pathname argument of a system call, canonicalize it. The return value is
 	 a dynamically allocated string */
 char *get_syspath(struct syscall_descriptor_t *sd, struct vu_stat *buf, uint8_t *need_rewrite) {

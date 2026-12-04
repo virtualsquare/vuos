@@ -114,7 +114,8 @@ void vu_syscall_execute(syscall_state_t state, struct syscall_descriptor_t *sd) 
 					execute_cleanup(ht,sd);
 				else {
 					if (vu_fs_is_chroot() || sd->extra->path_rewrite)
-						if (sd->syscall_number != __NR_execve && sd->syscall_number != __NR_execveat)
+						if (sd->syscall_number != __NR_execve && sd->syscall_number != __NR_execveat &&
+								!is_at_empty_syspath(sd))
 							rewrite_syspath(sd, sd->extra->path);
 					tab_entry->wrapinf(ht, sd);
 					if ((sd->action & UMVU_CB_AFTER) == 0)
