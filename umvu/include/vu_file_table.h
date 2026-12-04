@@ -24,6 +24,12 @@ struct vu_fnode_t;
 typedef int (* close_upcall_t)(struct vuht_entry_t *ht, int sfd, void *private);
 void vu_fnode_set_close_upcall(mode_t mode, close_upcall_t close_upcall);
 
+/* set the "unlink tmpfile" upcall: O_TMPFILE in virtual directories is
+ * emulated by a hidden file name (see wi_open). This upcall must remove it
+ * when the fnode is closed */
+typedef void (* unlink_tmpfile_upcall_t)(struct vuht_entry_t *ht, const char *path);
+void vu_fnode_set_unlink_tmpfile_upcall(unlink_tmpfile_upcall_t unlink_tmpfile_upcall);
+
 #define VU_FNODE_CLOSED  ((void *) -1)
 /* create an f-node:
  *  sfd is the service fd, the file descriptor used by the module to identify the file

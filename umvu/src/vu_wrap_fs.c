@@ -668,6 +668,14 @@ void wi_link(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 			sd->ret_value = -EEXIST;
 			return;
 		}
+		/* a file open by O_TMPFILE | O_EXCL cannot be linked (see wi_open) */
+		if ((pathflags & PERMIT_EMPTY_PATH) && is_empty_path(oldaddr, nested)) {
+			int flflags = vu_fd_get_flflags(dirfd, nested);
+			if (flflags != -1 && (flflags & (O_TMPFILE | O_EXCL)) == (O_TMPFILE | O_EXCL)) {
+				sd->ret_value = -ENOENT;
+				return;
+			}
+		}
 		e = set_vepoch(sd->extra->epoch);
 		/* old/src path must be canonicalized */
 		oldpath = get_path(dirfd, oldaddr, NULL, pathflags, NULL, nested);

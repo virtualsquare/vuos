@@ -57,6 +57,14 @@ void vu_fnode_set_close_upcall(mode_t mode, close_upcall_t close_upcall) {
 	vu_fnode_close_upcall[S_MODE2TYPE(mode)] = close_upcall;
 }
 
+static void null_unlink_tmpfile_upcall(struct vuht_entry_t *ht, const char *path) {
+}
+static unlink_tmpfile_upcall_t vu_fnode_unlink_tmpfile_upcall = null_unlink_tmpfile_upcall;
+
+void vu_fnode_set_unlink_tmpfile_upcall(unlink_tmpfile_upcall_t unlink_tmpfile_upcall) {
+	vu_fnode_unlink_tmpfile_upcall = unlink_tmpfile_upcall;
+}
+
 struct vu_fnode_t *vu_fnode_create(
 		struct vuht_entry_t *ht,
 		const char *path,
@@ -104,8 +112,11 @@ int vu_fnode_close(struct vu_fnode_t *fnode) {
 		struct vu_fnode_t *oldfnode = fnode;
 		if (fnode->vnode)
 			vu_vnode_close(fnode->vnode);
-		xfree(fnode->path);
 		pthread_rwlock_unlock(&fnode->lock);
+		/* O_TMPFILE in a virtual directory: unlink the hidden name (see wi_open) */
+		if (fnode->ht != NULL && (fnode->flags & O_TMPFILE) == O_TMPFILE)
+			vu_fnode_unlink_tmpfile_upcall(fnode->ht, fnode->path);
+		xfree(fnode->path);
 		/* it should never fail. */
 		if (fnode->private == VU_FNODE_CLOSED)
 			ret_value = 0;

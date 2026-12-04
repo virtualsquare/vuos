@@ -61,6 +61,33 @@
  *    registers it in the fdtable
  */
 
+/* O_TMPFILE in a virtual directory.
+ * Modules do not support unnamed files: the file is created with a hidden
+ * unique name in the directory, and that name is unlinked when the file is
+ * closed (see file_unlink_tmpfile_upcall). The name is needed to support
+ * linkat(fd, "", ..., AT_EMPTY_PATH) by the module's link operation.
+ * This function checks the args and replaces the path of the directory
+ * with the hidden name of the file. It returns 0 or -errno */
+static int tmpfile_setpath(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd, int flags) {
+	static unsigned int tmpfile_count;
+	char *dir = sd->extra->path;
+	char *tmppath;
+	if (sd->extra->statbuf.st_mode == 0)
+		return -ENOENT;
+	if (!S_ISDIR(sd->extra->statbuf.st_mode))
+		return -ENOTDIR;
+	if ((flags & O_ACCMODE) == O_RDONLY)
+		return -EINVAL;
+	if (asprintf(&tmppath, "%s/.vu_tmpfile_%d_%u", strcmp(dir, "/") == 0 ? "" : dir,
+				getpid(), __atomic_fetch_add(&tmpfile_count, 1, __ATOMIC_RELAXED)) < 0)
+		return -ENOMEM;
+	xfree(sd->extra->path);
+	sd->extra->path = tmppath;
+	sd->extra->mpath = vuht_path2mpath(ht, tmppath);
+	sd->extra->statbuf.st_mode = 0;
+	return 0;
+}
+
 void wi_open(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	int nested = sd->extra->nested;
 	if (ht) {
@@ -70,6 +97,7 @@ void wi_open(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		/* args */
 		int flags;
 		int mode;
+		int openflags;
 		void *private = NULL;
 		/* local bufs */
 		/* fetch args */
@@ -93,7 +121,15 @@ void wi_open(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		mode = mode & ~vu_fs_get_umask();
 		/* call */
 		sd->action = SKIPIT;
-		ret_value = service_syscall(ht, __VU_open)(sd->extra->mpath, flags, mode, &private);
+		openflags = flags;
+		if ((flags & O_TMPFILE) == O_TMPFILE) {
+			if ((ret_value = tmpfile_setpath(ht, sd, flags)) < 0) {
+				sd->ret_value = ret_value;
+				return;
+			}
+			openflags = (flags & ~O_TMPFILE) | O_CREAT | O_EXCL;
+		}
+		ret_value = service_syscall(ht, __VU_open)(sd->extra->mpath, openflags, mode, &private);
 		if (ret_value < 0) {
 			sd->ret_value = -errno;
 			return;
@@ -239,6 +275,11 @@ static int file_close_upcall(struct vuht_entry_t *ht, int sfd, void *private) {
 		return ret_value;
 	} else
 		return 0;
+}
+
+/* O_TMPFILE in a virtual directory: unlink the hidden name (see tmpfile_setpath) */
+static void file_unlink_tmpfile_upcall(struct vuht_entry_t *ht, const char *path) {
+	VU_HTWRAP(ht, service_syscall(ht, __VU_unlink)(vuht_path2mpath(ht, path)));
 }
 
 static ssize_t _file_read(struct vuht_entry_t *ht, int fd,
@@ -948,6 +989,7 @@ __attribute__((constructor))
 		vu_fnode_set_close_upcall(S_IFCHR, file_close_upcall);
 		vu_fnode_set_close_upcall(S_IFBLK, file_close_upcall);
 		vu_fnode_set_close_upcall(S_IFLNK, file_close_upcall);
+		vu_fnode_set_unlink_tmpfile_upcall(file_unlink_tmpfile_upcall);
 		multiplex_read_wrappers(S_IFREG, file_wi_read, NULL, NULL);
 		multiplex_read_wrappers(S_IFBLK, file_wi_read, NULL, NULL);
 		multiplex_read_wrappers(S_IFCHR, slow_wi_read, slow_wd_read, slow_wo_read);
