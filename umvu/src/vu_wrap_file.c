@@ -829,12 +829,14 @@ void wi_splice(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 				goto splice_err;
 			}
 			int lfd_out = native_syscall(SYS_pidfd_getfd, pidfd, fd_out, 0);
+			close(pidfd);
 			if (lfd_out < 0) {
 				sd->ret_value = -EFAULT;
 				goto splice_err;
 			}
 			struct stat lfdst;
 			if (r_fstat(lfd_out, &lfdst) < 0 || !S_ISFIFO(lfdst.st_mode)) {
+				close(lfd_out);
 				sd->ret_value = -EFAULT;
 				goto splice_err;
 			}
@@ -848,23 +850,24 @@ void wi_splice(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 			if (n >= 0)
 				n = r_write(lfd_out, buf, n);
 			sd->ret_value = (n >= 0) ? n : -errno;
-			// printk("SPLICE pipe2virt %d %d %d %o %zd -> %d\n",pid,pidfd,lfd_out,lfdst.st_mode,len,sd->ret_value);
+			// printk("SPLICE virt2pipe %d %d %d %o %zd -> %d\n",pid,pidfd,lfd_out,lfdst.st_mode,len,sd->ret_value);
 			close(lfd_out);
-			close(pidfd);
 		} else if (modeout != 0 && !S_ISFIFO(modeout)) {
 			pid_t pid = umvu_gettid();
-			pid_t pidfd = native_syscall(SYS_pidfd_open, pid, 0);
+			pid_t pidfd = native_syscall(SYS_pidfd_open, pid, PIDFD_THREAD);
 			if (pidfd < 0) {
 				sd->ret_value = -EFAULT;
 				goto splice_err;
 			}
 			int lfd_in = native_syscall(SYS_pidfd_getfd, pidfd, fd_in, 0);
+			close(pidfd);
 			if (lfd_in < 0) {
 				sd->ret_value = -EFAULT;
 				goto splice_err;
 			}
 			struct stat lfdst;
 			if (r_fstat(lfd_in, &lfdst) < 0 || !S_ISFIFO(lfdst.st_mode)) {
+				close(lfd_in);
 				sd->ret_value = -EFAULT;
 				goto splice_err;
 			}
@@ -880,9 +883,8 @@ void wi_splice(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 				sd->ret_value = (n >= 0) ? n : -errno;
 			} else
 				sd->ret_value = -errno;
-			// printk("SPLICE virt2pipe %d %d %d %o %zd -> %d\n",pid,pidfd,lfd_in,lfdst.st_mode,len,sd->ret_value);
+			// printk("SPLICE pipe2virt %d %d %d %o %zd -> %d\n",pid,pidfd,lfd_in,lfdst.st_mode,len,sd->ret_value);
 			close(lfd_in);
-			close(pidfd);
 		}
 splice_err:
 		xfree(buf);
