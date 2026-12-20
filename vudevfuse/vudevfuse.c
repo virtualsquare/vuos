@@ -142,7 +142,7 @@ int vu_fuse_mount(const char *source, const char *target,
 			data, s, 0, fusemount_confirm, fusemount);
 
 	pthread_mutex_unlock(&(fusemount->mutex));
-	sem_V(fusemount->sem);
+	intsem_V(fusemount->sem);
 	return 0;
 }
 
@@ -153,7 +153,7 @@ int vu_fuse_umount2(const char *target, int flags) {
 		return -1;
 	} else  {
 		int retval;
-		sem_V(fusemount->sem);
+		intsem_V(fusemount->sem);
 		pthread_mutex_lock(&(fusemount->mutex));
 		if ((retval = vuht_del(fusemount->ht, flags)) == 0)
 			fusemount->ht = NULL;

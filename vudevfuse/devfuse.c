@@ -101,7 +101,9 @@ int vu_devfuse_open(const char *pathname, int flags, mode_t mode, void **fdpriva
 	fusemount->gid = getegid();
 	fusemount->fnbuf = fn_init(FUSENODE_BUFSIZE);
 	pthread_mutex_init(&(fusemount->mutex), NULL);
-	fusemount->sem = sem_open(0);
+	/* interruptible: the daemon's read(2) on /dev/fuse must never block
+	 * inside the module, see vu_devfuse_read */
+	fusemount->sem = intsem_open(0);
 	*fdprivate = fusemount;
 	printkdebug(U,"DEV OPEN -> %p sem %d", fusemount, fusemount->sem);
 	return 0;
@@ -126,7 +128,10 @@ int vu_devfuse_close(int fd, void *fdprivate) {
 	printkdebug(U,"DEV CLOSE -> %p", fusemount);
 	pthread_mutex_lock(&(fusemount->mutex));
 	if (fusemount->sem >= 0)
-		sem_close(fusemount->sem);
+		/* intsem_close also wakes up the processes still waiting for
+		 * the device to be readable (umvu slow calls of a daemon killed
+		 * while reading /dev/fuse) */
+		intsem_close(fusemount->sem);
 	fusemount->sem = -1;
 	/* the daemon has gone (closed /dev/fuse or died):
 	 * wake up all the pending requests with ENOTCONN, as the kernel does.
@@ -184,7 +189,8 @@ static void dump(const char *title, const uint8_t *data, size_t bufsize, ssize_t
 static ssize_t vu_devfuse_read_init(int fd, void *buf, size_t count, void *fdprivate) {
 	(void) fd;
 	struct fusemount_t *fusemount = fdprivate;
-	sem_P(fusemount->sem);
+	if (intsem_P(fusemount->sem) < 0)
+		return -1;
 	pthread_mutex_lock(&(fusemount->mutex));
 	struct {
 		struct fuse_in_header reqh;
@@ -241,7 +247,14 @@ ssize_t vu_devfuse_read(int fd, void *buf, size_t count, void *fdprivate) {
 	printkdebug(U,"DEV READ %p -> %d", fusemount, count);
 	if (fusemount->initdata.major == 0)
 		return vu_devfuse_read_init(fd, buf, count, fdprivate);
-	sem_P(fusemount->sem);
+	/* umvu waits for the device to become readable (slow call: epoll on
+	 * fusemount->sem) and only then calls vu_devfuse_read.
+	 * All the daemon's threads are woken up by a single request, only one
+	 * gets it. If the others blocked here, they could not be interrupted,
+	 * not even by SIGKILL: the daemon would never exit and its /dev/fuse
+	 * never be closed. The others get EINTR: libfuse restarts the read. */
+	if (intsem_P(fusemount->sem) < 0)
+		return -1;
 
 	// printk("sem ok\n");
 	pthread_mutex_lock(&(fusemount->mutex));
@@ -250,7 +263,7 @@ ssize_t vu_devfuse_read(int fd, void *buf, size_t count, void *fdprivate) {
 	if (req == NULL) { // umount-> EOF on dev
 										 // the fuse library uses several threads (workers)
 										 // ENODEV must be returned to *all* the pending read reqs
-		sem_V(fusemount->sem);
+		intsem_V(fusemount->sem);
 		pthread_mutex_unlock(&(fusemount->mutex));
 		return errno = ENODEV, -1;
 	}
@@ -342,7 +355,7 @@ int32_t vu_devfuse_conversation(struct fusemount_t *fusemount,
 		return -ENOTCONN;
 	}
 	fusereq_enqueue(&req, &fusemount->reqq);
-	sem_V(fusemount->sem);
+	intsem_V(fusemount->sem);
 	pthread_mutex_unlock(&(fusemount->mutex));
 	//printk("c1\n");
 	sem_P(req.sem);
