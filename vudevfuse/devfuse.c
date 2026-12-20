@@ -247,32 +247,45 @@ ssize_t vu_devfuse_read(int fd, void *buf, size_t count, void *fdprivate) {
 	printkdebug(U,"DEV READ %p -> %d", fusemount, count);
 	if (fusemount->initdata.major == 0)
 		return vu_devfuse_read_init(fd, buf, count, fdprivate);
+	if (count < sizeof(struct fuse_in_header))
+		return errno = EINVAL, -1;
 	/* umvu waits for the device to become readable (slow call: epoll on
 	 * fusemount->sem) and only then calls vu_devfuse_read.
 	 * All the daemon's threads are woken up by a single request, only one
 	 * gets it. If the others blocked here, they could not be interrupted,
 	 * not even by SIGKILL: the daemon would never exit and its /dev/fuse
 	 * never be closed. The others get EINTR: libfuse restarts the read. */
-	if (intsem_P(fusemount->sem) < 0)
-		return -1;
+	struct fusereq *req;
+	for (;;) {
+		if (intsem_P(fusemount->sem) < 0)
+			return -1;
 
-	// printk("sem ok\n");
-	pthread_mutex_lock(&(fusemount->mutex));
-	struct fusereq *req = fusereq_dequeue(&fusemount->reqq);
-	// printk("read req %p\n", req);
-	if (req == NULL) { // umount-> EOF on dev
-										 // the fuse library uses several threads (workers)
-										 // ENODEV must be returned to *all* the pending read reqs
-		intsem_V(fusemount->sem);
+		// printk("sem ok\n");
+		pthread_mutex_lock(&(fusemount->mutex));
+		req = fusereq_dequeue(&fusemount->reqq);
+		// printk("read req %p\n", req);
+		if (req == NULL) { // umount-> EOF on dev
+			// the fuse library uses several threads (workers)
+			// ENODEV must be returned to *all* the pending read reqs
+			intsem_V(fusemount->sem);
+			pthread_mutex_unlock(&(fusemount->mutex));
+			return errno = ENODEV, -1;
+		}
+		/* The request must fit in the daemon's buffer: the return value
+		 * is the number of bytes umvu copies back to the daemon's memory.
+		 * Like the kernel: fail the request with EIO and serve the next one. */
+		if (req->reqh.len <= count)
+			break;
+		printkdebug(U,"DEV READ request len %u > buffer %zu: EIO",
+				req->reqh.len, count);
+		req->error = -EIO;
+		sem_V(req->sem);
 		pthread_mutex_unlock(&(fusemount->mutex));
-		return errno = ENODEV, -1;
 	}
 	struct fuse_in_header *h = buf;
 	*h = req->reqh;
 	uint8_t *data = (void *) (h + 1);
-	size_t datalen = count;
-	if (h->len < datalen) datalen = h->len;
-	datalen	-= sizeof(*h);
+	size_t datalen = h->len - sizeof(*h);
 	for (int i = 0; i < req->reqcnt && datalen > 0; i++) {
 		size_t len = req->reqiov[i].iov_len;
 		if (datalen < len) len = datalen;
