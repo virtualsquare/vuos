@@ -24,6 +24,7 @@ struct fusemount_t {
 	mode_t rootmode; // unsupported
 	uid_t uid;
 	uid_t gid;
+	uint32_t max_read; // max_read= mount option, 0 if unset
 	uint64_t last_unique;
 	struct fuse_init_out initdata;
 	struct fusereq *reqq;

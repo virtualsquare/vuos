@@ -87,6 +87,9 @@ static void parse_mount_options(struct fusemount_t *fusemount, const char *input
 					case STRCASE(g,r,o,u,p,underscore,i,d):
 						fusemount->gid = strtoul(args[i], NULL, 0);
 						break;
+					case STRCASE(m,a,x,underscore,r,e,a,d):
+						fusemount->max_read = strtoul(args[i], NULL, 0);
+						break;
 				}
 			} else {
 				switch(strcase(tags[i])) {

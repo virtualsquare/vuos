@@ -53,6 +53,31 @@ static size_t iov_total_len(const struct iovec *iov, int iovcnt) {
 	return tlen;
 }
 
+/* The maximum size of a FUSE_READ/FUSE_WRITE request.
+ * vudevfuse does not offer FUSE_MAX_PAGES at FUSE_INIT, so the daemon
+ * sizes its buffers for the kernel's default: FUSE_DEFAULT_MAX_PAGES_PER_REQ pages.
+ * Writes are also limited by the max_write of the daemon's FUSE_INIT reply. */
+#define FUSE_DEFAULT_MAX_PAGES_PER_REQ 32
+#define FUSE_MIN_IO_SIZE 4096
+
+static size_t fuse_max_pages_size(void) {
+	return FUSE_DEFAULT_MAX_PAGES_PER_REQ * (size_t) sysconf(_SC_PAGESIZE);
+}
+
+size_t vu_devfuse_max_read(struct fusemount_t *fusemount) {
+	size_t max_read = fuse_max_pages_size();
+	if (fusemount->max_read > 0 && fusemount->max_read < max_read)
+		max_read = fusemount->max_read;
+	return max_read < FUSE_MIN_IO_SIZE ? FUSE_MIN_IO_SIZE : max_read;
+}
+
+size_t vu_devfuse_max_write(struct fusemount_t *fusemount) {
+	size_t max_write = fuse_max_pages_size();
+	if (fusemount->initdata.max_write < max_write)
+		max_write = fusemount->initdata.max_write;
+	return max_write < FUSE_MIN_IO_SIZE ? FUSE_MIN_IO_SIZE : max_write;
+}
+
 int vu_devfuse_lstat(char *pathname, struct vu_stat *buf, int flags, int sfd, void *fdprivate) {
 	(void) flags;
 	(void) sfd;

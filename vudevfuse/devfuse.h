@@ -27,6 +27,9 @@ int32_t vu_devfuse_conversation(struct fusemount_t *fusemount,
 
 void fusemount_free(struct fusemount_t *fusemount);
 
+size_t vu_devfuse_max_read(struct fusemount_t *fusemount);
+size_t vu_devfuse_max_write(struct fusemount_t *fusemount);
+
 #define IOV0	NULL, 0
 #define IOV_NOREPLY	NULL, FUSE_NOREPLY
 #define IOV1(BASE, LEN)	(struct iovec []) {{(void *) (BASE), (LEN)}}, 1
