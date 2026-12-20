@@ -312,24 +312,30 @@ ssize_t vu_devfuse_write(int fd, const void *buf, size_t count, void *fdprivate)
 		return vu_devfuse_write_init(fd, buf, count, fdprivate);
 	const struct fuse_out_header *h = buf;
 
+	if (count < sizeof(*h) || h->len != count)
+		return errno = EINVAL, -1;
 #ifdef DEBUG
 	dump("vu_devfuse_write", buf, count, count);
 #endif
+	if (h->unique == 0) // notification: unsupported, ignore it
+		return count;
 	pthread_mutex_lock(&(fusemount->mutex));
 	struct fusereq *req = fusereq_outqueue(h->unique & ~FUSE_INT_REQ_BIT, &fusemount->replyq);
 	// printk("write req %p\n", req);
-	// check!= NULL
+	if (req == NULL) { // no pending request with this id: as the kernel does
+		pthread_mutex_unlock(&(fusemount->mutex));
+		return errno = ENOENT, -1;
+	}
 	req->error = h->error;
+	req->replydatalen = 0;
 	if (h->error >= 0) {
 		uint8_t *data = (void *) (h + 1);
-		size_t datalen = count;
-		if (h->len < datalen) datalen = h->len;
-		datalen -= sizeof(*h);
+		size_t datalen = count - sizeof(*h);
 		for (int i = 0; i < req->replycnt && datalen > 0; i++) {
 			size_t len = req->replyiov[i].iov_len;
 			if (datalen < len) len = datalen;
 			memcpy(req->replyiov[i].iov_base, data, len);
-			req->replydatalen = datalen;
+			req->replydatalen += len;
 			data += len;
 			datalen -= len;
 		}
