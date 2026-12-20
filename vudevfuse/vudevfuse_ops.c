@@ -212,6 +212,19 @@ int vu_fuse_lstat(char *pathname, struct vu_stat *buf, int flags, int sfd, void 
 	struct fusemount_t *fusemount = vuht_get_private_data(ht);
 	int retval = fuse_lstat(fusemount, pathname, buf, NULL, LSTAT_THIS);
 
+	/* The daemon has gone: the mount point itself must still be reachable,
+	 * otherwise umvu's path resolution fails and the mount cannot be umounted.
+	 * All the other paths return ENOTCONN, as in Linux. */
+	if (retval < 0 && errno == ENOTCONN &&
+			(pathname[0] == 0 || (pathname[0] == '/' && pathname[1] == 0))) {
+		memset(buf, 0, sizeof(*buf));
+		buf->st_mode = S_IFDIR | 0555;
+		buf->st_nlink = 2;
+		buf->st_uid = fusemount->uid;
+		buf->st_gid = fusemount->gid;
+		return 0;
+	}
+
 	/* LRU cleaning of fnbuf */
 	uint64_t nodeid, nlookup;
 	while ((nodeid = fn_forgetlru(fusemount->fnbuf, &nlookup)) > 0) {
