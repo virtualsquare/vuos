@@ -335,7 +335,6 @@ int32_t vu_devfuse_conversation(struct fusemount_t *fusemount,
 		.sem = sem_open(0),
 		.reqh.len = sizeof(struct fuse_in_header) + iov_total_len(reqiov, reqcnt),
 		.reqh.opcode = opcode,
-		.reqh.unique = newunique(fusemount),
 		.reqh.nodeid = nodeid,
 		.reqh.uid = fusemount->uid,
 		.reqh.gid = fusemount->gid,
@@ -354,6 +353,8 @@ int32_t vu_devfuse_conversation(struct fusemount_t *fusemount,
 		sem_close(req.sem);
 		return -ENOTCONN;
 	}
+	// unique ids must be generated in mutual exclusion
+	req.reqh.unique = newunique(fusemount);
 	fusereq_enqueue(&req, &fusemount->reqq);
 	intsem_V(fusemount->sem);
 	pthread_mutex_unlock(&(fusemount->mutex));
