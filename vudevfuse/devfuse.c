@@ -122,10 +122,24 @@ void fusemount_free(struct fusemount_t *fusemount) {
 int vu_devfuse_close(int fd, void *fdprivate) {
 	(void) fd;
 	struct fusemount_t *fusemount = fdprivate;
+	struct fusereq *req;
 	printkdebug(U,"DEV CLOSE -> %p", fusemount);
+	pthread_mutex_lock(&(fusemount->mutex));
 	if (fusemount->sem >= 0)
 		sem_close(fusemount->sem);
 	fusemount->sem = -1;
+	/* the daemon has gone (closed /dev/fuse or died):
+	 * wake up all the pending requests with ENOTCONN, as the kernel does.
+	 * Otherwise the processes waiting for a reply hang forever. */
+	while ((req = fusereq_dequeue(&fusemount->reqq)) != NULL) {
+		req->error = -ENOTCONN;
+		sem_V(req->sem);
+	}
+	while ((req = fusereq_dequeue(&fusemount->replyq)) != NULL) {
+		req->error = -ENOTCONN;
+		sem_V(req->sem);
+	}
+	pthread_mutex_unlock(&(fusemount->mutex));
 	fusemount_free(fusemount);
 	return 0;
 }
@@ -319,7 +333,14 @@ int32_t vu_devfuse_conversation(struct fusemount_t *fusemount,
 		.replycnt = replycnt
 	};
 	//printk("c0\n");
+	if (req.sem < 0)
+		return -ENOMEM;
 	pthread_mutex_lock(&(fusemount->mutex));
+	if (fusemount->sem < 0) { // the daemon has closed /dev/fuse
+		pthread_mutex_unlock(&(fusemount->mutex));
+		sem_close(req.sem);
+		return -ENOTCONN;
+	}
 	fusereq_enqueue(&req, &fusemount->reqq);
 	sem_V(fusemount->sem);
 	pthread_mutex_unlock(&(fusemount->mutex));
