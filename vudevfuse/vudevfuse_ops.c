@@ -574,21 +574,35 @@ ssize_t vu_fuse_pread64(int fd, void *buf, size_t count, off_t offset, int flags
 	struct fusemount_t *fusemount = vuht_get_private_data(ht);
 	struct fusefile_t *fusefile = fdprivate;
 
-	struct fuse_read_in readin = {
-		.fh = fusefile->fh,
-		.offset = offset,
-		.size = count,
-		.flags = flags
-	};
+	/* split the request: the daemon's buffers are sized for
+	 * at most vu_devfuse_max_read() bytes per request */
+	size_t max_read = vu_devfuse_max_read(fusemount);
+	size_t done = 0;
+	while (done < count) {
+		size_t chunk = count - done;
+		size_t len;
+		if (chunk > max_read) chunk = max_read;
+		struct fuse_read_in readin = {
+			.fh = fusefile->fh,
+			.offset = offset + done,
+			.size = chunk,
+			.flags = flags
+		};
 
-	int err = vu_devfuse_conversation(fusemount, FUSE_READ, fusefile->nodeid,
-			IOV1(&readin, sizeof(readin)),
-			IOV1(buf, count), &count);
+		int err = vu_devfuse_conversation(fusemount, FUSE_READ, fusefile->nodeid,
+				IOV1(&readin, sizeof(readin)),
+				IOV1((char *) buf + done, chunk), &len);
 
-	if (err < 0)
-		return errno = -err, -1;
+		if (err < 0) {
+			if (done > 0) break; // return the partial read
+			return errno = -err, -1;
+		}
+		done += len;
+		if (len < chunk) // EOF or short read
+			break;
+	}
 
-	return count;
+	return done;
 }
 
 ssize_t vu_fuse_pwrite64(int fd, const void *buf, size_t count, off_t offset, int flags, void *fdprivate) {
@@ -602,24 +616,41 @@ ssize_t vu_fuse_pwrite64(int fd, const void *buf, size_t count, off_t offset, in
 	if ((fusefile->flags & O_ACCMODE) == O_RDONLY)
 		return errno = EBADF, -1;
 
-	struct fuse_write_in writein = {
-		.fh = fusefile->fh,
-		.offset = offset,
-		.size = count,
-		.flags = fusefile->flags
-	};
-	struct fuse_write_out writeout;
+	/* split the request: the daemon's buffers are sized for
+	 * at most vu_devfuse_max_write() bytes per request.
+	 * A larger request would overflow the daemon's read buffer. */
+	size_t max_write = vu_devfuse_max_write(fusemount);
+	size_t done = 0;
+	while (done < count) {
+		size_t chunk = count - done;
+		if (chunk > max_write) chunk = max_write;
+		struct fuse_write_in writein = {
+			.fh = fusefile->fh,
+			.offset = offset + done,
+			.size = chunk,
+			.flags = fusefile->flags
+		};
+		struct fuse_write_out writeout = {.size = 0};
+		size_t replylen = 0;
 
-	int err = vu_devfuse_conversation(fusemount, FUSE_WRITE, fusefile->nodeid,
-			IOV2(&writein, sizeof(writein), buf, count),
-			IOV1(&writeout, sizeof(writeout)), NULL);
+		int err = vu_devfuse_conversation(fusemount, FUSE_WRITE, fusefile->nodeid,
+				IOV2(&writein, sizeof(writein), (const char *) buf + done, chunk),
+				IOV1(&writeout, sizeof(writeout)), &replylen);
 
-	if (err < 0)
-		return errno = -err, -1;
+		/* as the kernel does: a truncated reply, or a daemon claiming
+		 * to have written more than requested, is a protocol error */
+		if (err >= 0 && (replylen < sizeof(writeout) || writeout.size > chunk))
+			err = -EIO;
+		if (err < 0) {
+			if (done > 0) break; // return the partial write
+			return errno = -err, -1;
+		}
+		done += writeout.size;
+		if (writeout.size < chunk) // short write
+			break;
+	}
 
-	count = writeout.size;
-
-	return count;
+	return done;
 }
 
 int vu_fuse_mkdir(const char *pathname, mode_t mode) {
