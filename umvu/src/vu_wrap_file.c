@@ -328,7 +328,7 @@ static void _file_wx_read(struct vuht_entry_t *ht, struct syscall_descriptor_t *
 		ssize_t ret_value;
 		size_t bufsize;
 		vu_alloc_iov_arg(iovaddr, iov, iovcnt, buf, bufsize, nested);
-		ret_value = _file_read(ht, sfd, fd, buf, bufsize, private, nested, slow);
+		ret_value = _file_read(ht, fd, sfd, buf, bufsize, private, nested, slow);
 		if (ret_value < 0)
 			sd->ret_value = -errno;
 		else {
