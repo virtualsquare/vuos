@@ -196,7 +196,8 @@ err_nomem_fuse:
 
 static void vufuse_umount_internal(struct fuse *fuse) {
 
-	if (fuse->fops.destroy != NULL ) {
+	/* aborted mount: init was never called, do not call destroy */
+	if (fuse->inuse != FUSE_ABORT && fuse->fops.destroy != NULL ) {
 		struct fuse_context fcx, *ofcx;
 		ofcx = fuse_push_context (&fcx);
 		fuse->fops.destroy(fuse->private_data);
