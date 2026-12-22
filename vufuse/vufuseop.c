@@ -669,11 +669,16 @@ ssize_t vu_vufuse_pwrite64(int fd, const void *buf, size_t count, off_t offset, 
 	}
 }
 
-static int vufuse_common_filldir(FILE *f, const char *name, unsigned char type, __ino64_t ino) {
+/* filler function for the readdir operation:
+	 add a struct dirent64 entry to the (volatile stream) FILE buf */
+static int vufusefillreaddir(void *buf, const char *name, const struct stat *stbuf, off_t off,
+		enum fuse_fill_dir_flags flags) {
+	FILE *f = buf;
+	ino_t ino = (stbuf == NULL) ? 0 : stbuf->st_ino;
 	/* glibc hides enries having d_ino == 0 */
 	struct dirent64 entry = {
-		.d_ino = ino == 0 ? (ino_t) -1 : ino,
-		.d_type = type,
+		.d_ino = (ino == 0) ? (ino_t) -1 : ino,
+		.d_type = (stbuf == NULL) ? DT_UNKNOWN : IFTODT(stbuf->st_mode),
 		.d_off = ftello(f),
 	};
 	static char filler[7];
@@ -688,23 +693,6 @@ static int vufuse_common_filldir(FILE *f, const char *name, unsigned char type, 
 		fwrite(filler, entry.d_reclen - reclen, 1, f);
 	return 0;
 }
-
-/* Function to add an entry in a readdir() operation */
-static int vufusefillreaddir(void *buf, const char *name, const struct stat *stbuf, off_t off,
-		enum fuse_fill_dir_flags flags) {
-	FILE *f = buf;
-	__ino64_t d_ino;
-	unsigned char d_type;
-	if (stbuf == NULL) {
-		d_ino = -1;
-		d_type = 0;
-	} else {
-		d_ino = stbuf->st_ino;
-		d_type = stbuf->st_mode >> 12;
-	}
-	return vufuse_common_filldir(f, name, d_type, d_ino);
-}
-
 
 int vu_vufuse_getdents64(unsigned int fd, struct dirent64 *dirp, unsigned int count, void *fdprivate) {
 	if (fdprivate == NULL) {
