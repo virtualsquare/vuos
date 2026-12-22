@@ -181,9 +181,9 @@ int vu_vufuse_mount(const char *source, const char *target,
 		return 0;
 err_startloop_fault:
 		pthread_mutex_unlock(&(new_fuse->mutex));
-		pthread_join(new_fuse->thread, NULL);
-		/* new and new_fuse as well as waiting for the thread to terminate
-			 done by cleanup */
+		/* do not join the thread here: vuht_del calls vu_vufuse_cleanup ->
+			 vufuse_umount_internal which joins the thread, closes dlhandle
+			 and frees new_fuse (a second pthread_join -> SIGSEGV) */
 		vuht_del(ht,1);
 		errno = EFAULT; /* temporary solution */
 		return -1;
