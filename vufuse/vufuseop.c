@@ -743,7 +743,9 @@ int vu_vufuse_getdents64(unsigned int fd, struct dirent64 *dirp, unsigned int co
 			pthread_mutex_unlock(&(fc.fuse->mutex));
 			if (rv < 0) {
 				fclose(ft->dirf);
-				return 0;
+				ft->dirf = NULL; /* vu_vufuse_close must not fclose it again */
+				errno = -rv;
+				return -1;
 			} else
 				fseek(ft->dirf, 0, SEEK_SET);
 		}
