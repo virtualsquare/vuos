@@ -386,10 +386,13 @@ void fuse_exit(struct fuse *f)
 
 }
 
+/* fuse_loop_mt: in libfuse it is the multithreaded event loop,
+ * but here everything has multiple threads ;-)
+ * fuse.h may turn fuse_loop_mt into a macro: the plain symbol is defined here,
+ * the versioned variants (fuse_loop_mt_31, _32, _312) are in vufuse_compat.c */
+#undef fuse_loop_mt
 int fuse_loop_mt(struct fuse *f, struct fuse_loop_config *config)
 {
-	//in fuselib is FUSE event loop with multiple threads,
-	//but hereeverything has multiple threads ;-)
 	return fuse_loop(f);
 }
 
