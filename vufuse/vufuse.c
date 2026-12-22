@@ -295,14 +295,10 @@ struct fuse *__fuse_new(struct fuse_args *args,
 int __fuse_main_real(int argc, char *argv[], const struct fuse_operations *op,
 		size_t op_size, void *user_data)
 {
-	struct fuse *f;
-	int res = fuse_mount(NULL, NULL); /*options have been already parsed*/
-	if (res != -1) {
-		f = __fuse_new(NULL, op, op_size, user_data);
-
-		return fuse_loop(f);
-	} else
-		return -1;
+	struct fuse *f = __fuse_new(NULL, op, op_size, user_data);
+	if (f == NULL)
+		return 3; /* libfuse: "FUSE setup failed" */
+	return fuse_loop(f);
 }
 
 /* fuse_mount and fuse_unmount are dummy functions,
@@ -363,17 +359,15 @@ void fuse_destroy(struct fuse *f)
 	 */
 }
 
+/* the module's thread waits here until umount */
 int fuse_loop(struct fuse *f)
 {
+	if (f == NULL)
+		return -1;
 	pthread_mutex_lock( &condition_mutex );
-	if (f == NULL) {
-		f = vu_get_ht_private_data();
-		f->inuse = FUSE_ABORT;
-	}
-	if (f->inuse != FUSE_ABORT)
-		f->inuse = 0;
+	f->inuse = 0;
 	pthread_cond_signal( &f->startloop );
-	while (f->inuse != EXITING && f->inuse != FUSE_ABORT)
+	while (f->inuse != EXITING)
 		pthread_cond_wait( &f->endloop, &condition_mutex );
 	pthread_mutex_unlock( &condition_mutex );
 	return 0;
