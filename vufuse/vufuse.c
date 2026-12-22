@@ -65,9 +65,10 @@ static void vufuse_abort(struct fuse *f)
 
 static void *fusethread(void *vsmo) {
 	struct fusethreadopt *psmo = (struct fusethreadopt *) vsmo;
+	struct fuse *new_fuse = psmo->new_fuse; /* psmo is on the stack of vu_vufuse_mount */
 
-	if (fusestartmain(&psmo->main_params) != 0)
-		vufuse_abort(psmo->new_fuse);
+	fusestartmain(&psmo->main_params);
+	vufuse_abort(new_fuse);
 
 	pthread_exit(NULL);
 	return NULL;
