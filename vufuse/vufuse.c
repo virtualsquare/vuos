@@ -174,6 +174,7 @@ int vu_vufuse_mount(const char *source, const char *target,
 			struct fuse_context fcx, *ofcx;
 			ofcx = fuse_push_context (&fcx);
 			struct fuse_config cfg; /* XXX */
+			memset(&conn, 0, sizeof(conn));
 			memset(&cfg, 0, sizeof(cfg));
 			new_fuse->private_data=new_fuse->fops.init(&conn, &cfg);
 			fuse_pop_context(ofcx);
