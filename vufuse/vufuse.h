@@ -37,7 +37,6 @@ struct fuse {
 	pthread_cond_t endloop;
 
 	int inuse;
-	int fake_chan_fd;
 	unsigned long mountflags;
 	unsigned long fuseflags;
 	void *private_data;

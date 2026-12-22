@@ -432,7 +432,7 @@ int vu_vufuse_open(const char *pathname, int flags, mode_t mode, void **private)
 
 	*private = NULL;
 
-	/* create the file: create or (obsolete mode) mknod+open */
+	/* create the file: create or (if create is not implemented) mknod+open */
 	if ((flags & O_CREAT) && (exists_err != 0)) {
 
 		rv = fc.fuse->fops.create(pathname, S_IFREG | mode, &ft->ffi);
@@ -452,17 +452,6 @@ int vu_vufuse_open(const char *pathname, int flags, mode_t mode, void **private)
 		} else {
 			printkdebug(F,"CREATE path:%s flags:%x retvalue:%d",pathname,flags,rv);
 		}
-
-#if 0
-		/* this should be useless */
-		if (rv >= 0) {
-			if (fc.fuse->fops.fgetattr != NULL)
-				rv = fc.fuse->fops.fgetattr(pathname, &buf, &ft->ffi);
-			else
-				rv = fc.fuse->fops.getattr(pathname, &buf);
-		}
-#endif
-
 	} else { /* the file exists! */
 		if (flags & O_DIRECTORY)
 			rv = fc.fuse->fops.opendir(pathname, &ft->ffi);
@@ -716,9 +705,6 @@ static int vufusefillreaddir(void *buf, const char *name, const struct stat *stb
 	return vufuse_common_filldir(f, name, d_type, d_ino);
 }
 
-struct fuse_dirhandle {
-	FILE *f;
-};
 
 int vu_vufuse_getdents64(unsigned int fd, struct dirent64 *dirp, unsigned int count, void *fdprivate) {
 	if (fdprivate == NULL) {

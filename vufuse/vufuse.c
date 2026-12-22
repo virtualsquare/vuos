@@ -383,21 +383,12 @@ void fuse_exit(struct fuse *f)
 
 }
 
-#if FUSE_USE_VERSION < 32
-int fuse_loop_mt(struct fuse *f, int clone_fd)
-{
-	//in fuselib is FUSE event loop with multiple threads,
-	//but hereeverything has multiple threads ;-)
-	return fuse_loop(f);
-}
-#else
 int fuse_loop_mt(struct fuse *f, struct fuse_loop_config *config)
 {
 	//in fuselib is FUSE event loop with multiple threads,
 	//but hereeverything has multiple threads ;-)
 	return fuse_loop(f);
 }
-#endif
 
 /* other dummy functions. useless for vufuse */
 struct fuse_session *fuse_get_session(struct fuse *f) {
