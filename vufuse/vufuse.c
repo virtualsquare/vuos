@@ -282,7 +282,7 @@ void fuse_pop_context(struct fuse_context *old) {
 /*******************************************************************************************/
 /* fuse related functions*/
 
-int fuse_version(void) { return FUSE_USE_VERSION;}
+int fuse_version(void) { return FUSE_VERSION;}
 
 struct fuse_context *fuse_get_context(void)
 {
