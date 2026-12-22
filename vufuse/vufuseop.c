@@ -464,11 +464,9 @@ int vu_vufuse_open(const char *pathname, int flags, mode_t mode, void **private)
 #endif
 
 	} else { /* the file exists! */
-		if (flags & O_DIRECTORY && fc.fuse->fops.readdir != NULL) {
+		if (flags & O_DIRECTORY)
 			rv = fc.fuse->fops.opendir(pathname, &ft->ffi);
-			if (rv == -ENOSYS)
-				rv = fc.fuse->fops.open(pathname, &ft->ffi);
-		} else
+		else
 			rv = fc.fuse->fops.open(pathname, &ft->ffi);
 	}
 	fuse_pop_context(ofc);
@@ -504,9 +502,9 @@ int vu_vufuse_close(int fd, void *fdprivate) {
 		}
 
 		fc.fuse->inuse--;
-		if ((ft->ffi.flags & O_DIRECTORY) && fc.fuse->fops.readdir != NULL) {
+		if (ft->ffi.flags & O_DIRECTORY)
 			rv = fc.fuse->fops.releasedir(FILEPATH(ft), &ft->ffi);
-		} else
+		else
 			rv = fc.fuse->fops.release(FILEPATH(ft), &ft->ffi);
 
 		if (rv >= 0) {
