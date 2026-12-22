@@ -51,14 +51,16 @@ struct fusethreadopt {
 	struct main_params main_params;
 };
 
-int vufuse_abort(struct fuse *f)
+/* the module's main returned without entering fuse_loop
+	 (e.g. fuse_new failed, wrong options): wake up vu_vufuse_mount */
+static void vufuse_abort(struct fuse *f)
 {
-	f->inuse = FUSE_ABORT;
 	pthread_mutex_lock( &condition_mutex );
-	pthread_cond_signal( &f->startloop );
+	if (f->inuse == WAITING_FOR_LOOP) {
+		f->inuse = FUSE_ABORT;
+		pthread_cond_signal( &f->startloop );
+	}
 	pthread_mutex_unlock( &condition_mutex );
-
-	return 0;
 }
 
 static void *fusethread(void *vsmo) {
@@ -157,7 +159,7 @@ int vu_vufuse_mount(const char *source, const char *target,
 		pthread_create(&(new_fuse->thread), NULL, fusethread, (void *)&smo);
 
 		pthread_mutex_lock( &condition_mutex );
-		if (new_fuse->inuse== WAITING_FOR_LOOP)
+		while (new_fuse->inuse == WAITING_FOR_LOOP)
 			pthread_cond_wait( &(new_fuse->startloop), &condition_mutex);
 		pthread_mutex_unlock( &condition_mutex );
 
@@ -366,7 +368,7 @@ int fuse_loop(struct fuse *f)
 	if (f->inuse != FUSE_ABORT)
 		f->inuse = 0;
 	pthread_cond_signal( &f->startloop );
-	if (f->inuse != EXITING && f->inuse != FUSE_ABORT)
+	while (f->inuse != EXITING && f->inuse != FUSE_ABORT)
 		pthread_cond_wait( &f->endloop, &condition_mutex );
 	pthread_mutex_unlock( &condition_mutex );
 	return 0;
