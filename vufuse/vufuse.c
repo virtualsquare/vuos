@@ -316,37 +316,38 @@ void fuse_unmount(struct fuse* f) {
 	return;
 }
 
-/* mergefun: set non-null functions */
-static void fopsmerge (const struct fuse_operations *fops, const struct fuse_operations *modfops, size_t size)
+/* fopsmerge: set the operations defined by the module (non-NULL),
+	 size is the size of the module's struct fuse_operations */
+static void fopsmerge (struct fuse_operations *fops, const struct fuse_operations *modfops, size_t size)
 {
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wincompatible-pointer-types"
-	const void **f = fops;
-	const void **modf = modfops;
-#pragma GCC diagnostic pop
+	void **f = (void **) fops;
+	void * const *modf = (void * const *) modfops;
 	size_t i;
-	if (size > sizeof(struct fuse_operations))
-		size = sizeof(struct fuse_operations);
-	size = size / sizeof(void *);
-	for (i = 0; i <size; i++) {
+	for (i = 0; i < size / sizeof(void *); i++) {
 		if (modf[i] != NULL)
 			f[i] = modf[i];
 	}
 }
 
+/* vufuse supports the fuse3 API only.
+ * fuse3 struct fuse_operations is append-only: a module compiled with
+ * older fuse3 headers (op_size < sizeof) is safe, missing ops use defaults.
+ * A larger op_size means a fuse2 module or newer fuse3 headers than vufuse's:
+ * fuse_new fails (as in libfuse) */
 struct fuse *__fuse_new(struct fuse_args *args,
 		const struct fuse_operations *op, size_t op_size,
 		void *user_data)
 {
 	struct fuse *fuse = vu_get_ht_private_data();
-	pthread_mutex_lock( &condition_mutex );
-	if (op_size != sizeof(struct fuse_operations)) {
-		printk(KERN_ERR "Fuse module vs vufuse support version mismatch\n");
-		fuse->inuse=FUSE_ABORT;
-	} else {
-		fuse->private_data = user_data;
-		fopsmerge(&fuse->fops, op, op_size);
+	if (op_size > sizeof(struct fuse_operations)) {
+		printk(KERN_ERR "vufuse: module fuse_operations size %zu > vufuse size %zu: "
+				"not a fuse3 module or compiled with newer libfuse3 headers than vufuse\n",
+				op_size, sizeof(struct fuse_operations));
+		return NULL;
 	}
+	pthread_mutex_lock( &condition_mutex );
+	fuse->private_data = user_data;
+	fopsmerge(&fuse->fops, op, op_size);
 	pthread_mutex_unlock( &condition_mutex );
 	return fuse;
 }
