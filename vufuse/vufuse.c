@@ -29,6 +29,9 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <link.h>
+#include <limits.h>
+#include <stddef.h>
+#include <fuse3/fuse_lowlevel.h>
 #include <vufuse.h>
 #include <vufuse_startmain.h>
 #include <vufuse_default_ops.h>
@@ -406,12 +409,46 @@ int fuse_daemonize(int foreground) {
 	return 0;
 }
 
-int fuse_parse_cmdline(struct fuse_args *args, char **mountpoint,
-		int *multithreaded, int *foreground) {
-	*mountpoint = strdup("");
-	*multithreaded = 0;
-	*foreground = 1;
-	return 0;
+/* fuse3 fuse_parse_cmdline.
+ * Under vufuse the module's argv is built by fusestartmain
+ * (default "%N -o %O %S %T"): there is nothing to parse for vufuse.
+ * Help/version requests are never reported (a standalone usage text
+ * would not match vumount's syntax), the file system always runs
+ * "in foreground", the mountpoint is the last non-option argument
+ * (the vuos mount target), args are left untouched. */
+#undef fuse_parse_cmdline
+int fuse_parse_cmdline(struct fuse_args *args, struct fuse_cmdline_opts *opts)
+{
+	const char *mountpoint = "";
+	memset(opts, 0, sizeof(*opts));
+	opts->foreground = 1;
+	opts->max_idle_threads = UINT_MAX;
+	opts->max_threads = 10;
+	if (args != NULL) {
+		int i;
+		for (i = 1; i < args->argc; i++) {
+			if (strcmp(args->argv[i], "-o") == 0)
+				i++; /* skip the option list */
+			else if (args->argv[i][0] != '-')
+				mountpoint = args->argv[i];
+		}
+	}
+	opts->mountpoint = strdup(mountpoint);
+	return opts->mountpoint == NULL ? -1 : 0;
+}
+
+int fuse_parse_cmdline_312(struct fuse_args *args, struct fuse_cmdline_opts *opts)
+{
+	return fuse_parse_cmdline(args, opts);
+}
+
+/* libfuse < 3.12: struct fuse_cmdline_opts had no max_threads field */
+int fuse_parse_cmdline_30(struct fuse_args *args, struct fuse_cmdline_opts *out_opts)
+{
+	struct fuse_cmdline_opts opts;
+	int rv = fuse_parse_cmdline(args, &opts);
+	memcpy(out_opts, &opts, offsetof(struct fuse_cmdline_opts, max_threads));
+	return rv;
 }
 
 /* constructor / destructor */
