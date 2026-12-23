@@ -125,7 +125,7 @@ $ umvu bash
   This is the prompt of the partial virtualized shell, let us change it to $$ to show the difference
 
 ```
-$ PS1='\$\$ '`
+$ PS1='\$\$ '
 ```
 
  let us load vufuse: a user-mode implementation of FUSE (source compatible with FUSE modules)
@@ -141,9 +141,11 @@ $$ ls /mnt
 ```
 
   the following command mounts the filesystem image /tmp/linux.img
+  (*vufuse2fs* is the vufuse submodule for ext2, ext3 and ext4 file systems,
+  based on *fuse2fs* of e2fsprogs)
 
 ```
-$$ vumount -t vufuseext2 -o ro /tmp/linux.img /mnt
+$$ vumount -t vufuse2fs -o ro /tmp/linux.img /mnt
 
 ```
   now the image has been mounted:
@@ -278,15 +280,16 @@ Creating journal (4096 blocks): done
 
 
   now the file system on /dev/hda1 can be mounted on /mnt
+  (the root directory of the new file system belongs to root: with `fakeroot` permissions are checked as if the user were root)
 
 ```
-$$ vumount -t vufuseext2 -o rw+ /dev/hda1 /mnt
+$$ vumount -t vufuse2fs -o rw,fakeroot /dev/hda1 /mnt
 ```
 
   add a significative file on /mnt
 
 ```
-$$ echo ciao * /mnt/hello
+$$ echo ciao > /mnt/hello
 $$ ls -l /mnt
 total 13
 -rw-r--r-- 1 renzo renzo     5 Jun  3 12:09 hello
