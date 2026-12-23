@@ -28,6 +28,7 @@
 #include <sys/syscall.h>
 #include <sys/vfs.h>
 #include <sys/sysmacros.h>
+#include <stdio.h>
 
 #include <vu_log.h>
 #include <xcommon.h>
@@ -775,6 +776,11 @@ void wi_rename(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 			default: default_nosys(sd);
 		}
 		sd->action = SKIPIT;
+		if ((flags & ~(RENAME_NOREPLACE | RENAME_EXCHANGE | RENAME_WHITEOUT)) ||
+				((flags & RENAME_EXCHANGE) && (flags & (RENAME_NOREPLACE | RENAME_WHITEOUT)))) {
+			sd->ret_value = -EINVAL;
+			return;
+		}
 		e = set_vepoch(sd->extra->epoch);
 		/* old/src path must be canonicalized */
 		oldpath = get_path(dirfd, oldaddr, NULL, 0, NULL, nested);
@@ -793,12 +799,30 @@ void wi_rename(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 			sd->ret_value = -EXDEV;
 			return;
 		}
+		/* the kernel VFS checks these conditions: modules may not */
+		if ((flags & RENAME_NOREPLACE) && sd->extra->statbuf.st_mode != 0) {
+			xfree(oldpath);
+			sd->ret_value = -EEXIST;
+			return;
+		}
+		if ((flags & RENAME_EXCHANGE) && sd->extra->statbuf.st_mode == 0) {
+			xfree(oldpath);
+			sd->ret_value = -ENOENT;
+			return;
+		}
 		ret_value = service_syscall(ht, __VU_rename)(vuht_path2mpath(ht, oldpath), sd->extra->mpath, flags);
 		if (ret_value < 0 && errno == ENOSYS) {
-			/* workaround if rename is not available */
-			ret_value = service_syscall(ht, __VU_link)(vuht_path2mpath(ht, oldpath), sd->extra->mpath);
-			if (ret_value == 0)
-				ret_value = service_syscall(ht, __VU_unlink)(vuht_path2mpath(ht, oldpath), oldpath);
+			if (sd->extra->statbuf.st_mode == 0 && (flags & ~RENAME_NOREPLACE) == 0) {
+				/* workaround if rename is not available:
+				 * link + unlink. Only when newpath does not exist:
+				 * otherwise link would add a second entry for newpath
+				 * (or fail) instead of replacing it */
+				ret_value = service_syscall(ht, __VU_link)(vuht_path2mpath(ht, oldpath), sd->extra->mpath);
+				if (ret_value == 0)
+					ret_value = service_syscall(ht, __VU_unlink)(vuht_path2mpath(ht, oldpath), oldpath);
+			} else if (flags != 0)
+				/* flags are not supported by the module */
+				errno = EINVAL;
 		}
 		xfree(oldpath);
 		if (ret_value < 0) {
