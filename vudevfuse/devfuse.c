@@ -140,6 +140,10 @@ int vu_devfuse_close(int fd, void *fdprivate) {
 		req->error = -ENOTCONN;
 		sem_V(req->sem);
 	}
+	while ((req = fusereq_dequeue(&fusemount->initq)) != NULL) {
+		req->error = -ENOTCONN;
+		sem_V(req->sem);
+	}
 	while ((req = fusereq_dequeue(&fusemount->replyq)) != NULL) {
 		req->error = -ENOTCONN;
 		sem_V(req->sem);
@@ -237,6 +241,14 @@ static ssize_t vu_devfuse_write_init(int fd, const void *buf, size_t count, void
 			fusemount->initdata.major,
 			fusemount->initdata.minor,
 			fusemount->initdata.flags);
+	/* the requests waiting for FUSE_INIT can be sent to the daemon */
+	if (fusemount->initdata.major > 0) {
+		struct fusereq *req;
+		while ((req = fusereq_dequeue(&fusemount->initq)) != NULL) {
+			fusereq_enqueue(req, &fusemount->reqq);
+			intsem_V(fusemount->sem);
+		}
+	}
 	pthread_mutex_unlock(&(fusemount->mutex));
 	return count;
 }
@@ -374,8 +386,14 @@ int32_t vu_devfuse_conversation(struct fusemount_t *fusemount,
 	}
 	// unique ids must be generated in mutual exclusion
 	req.reqh.unique = newunique(fusemount);
-	fusereq_enqueue(&req, &fusemount->reqq);
-	intsem_V(fusemount->sem);
+	if (fusemount->initdata.major == 0)
+		/* the daemon has not replied to FUSE_INIT yet: as the kernel does,
+		 * the request waits (vu_devfuse_write_init sends it) */
+		fusereq_enqueue(&req, &fusemount->initq);
+	else {
+		fusereq_enqueue(&req, &fusemount->reqq);
+		intsem_V(fusemount->sem);
+	}
 	pthread_mutex_unlock(&(fusemount->mutex));
 	//printk("c1\n");
 	sem_P(req.sem);

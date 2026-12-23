@@ -202,6 +202,16 @@ static void fuse_invalidate_attr(struct fusemount_t *fusemount, uint64_t nodeid)
 	fn_updatenode(fusemount->fnbuf, nodeid, &attrout);
 }
 
+/* synthetic stat of the mount point (the daemon cannot be asked) */
+static int fuse_root_stat(struct fusemount_t *fusemount, struct vu_stat *buf, mode_t mode) {
+	memset(buf, 0, sizeof(*buf));
+	buf->st_mode = mode;
+	buf->st_nlink = 2;
+	buf->st_uid = fusemount->uid;
+	buf->st_gid = fusemount->gid;
+	return 0;
+}
+
 int vu_fuse_lstat(char *pathname, struct vu_stat *buf, int flags, int sfd, void *fdprivate) {
 	struct vuht_entry_t *ht = vu_mod_getht();
 	if (ht == devfuse_ht)
@@ -210,20 +220,26 @@ int vu_fuse_lstat(char *pathname, struct vu_stat *buf, int flags, int sfd, void 
 	printkdebug(U,"LSTAT %s", pathname);
 
 	struct fusemount_t *fusemount = vuht_get_private_data(ht);
+	int isroot = pathname[0] == 0 || (pathname[0] == '/' && pathname[1] == 0);
+
+	/* The daemon has not replied to FUSE_INIT yet: the requests wait for
+	 * the reply (see vu_devfuse_conversation), but the mount point itself
+	 * must be reachable at once, as the root inode of a FUSE mount in Linux:
+	 * otherwise umvu's path resolution of the mount point (e.g. by umount)
+	 * would wait for a daemon that may never reply. */
+	pthread_mutex_lock(&(fusemount->mutex));
+	int initdone = fusemount->initdata.major > 0;
+	pthread_mutex_unlock(&(fusemount->mutex));
+	if (isroot && !initdone)
+		return fuse_root_stat(fusemount, buf, S_IFDIR | 0755);
+
 	int retval = fuse_lstat(fusemount, pathname, buf, NULL, LSTAT_THIS);
 
 	/* The daemon has gone: the mount point itself must still be reachable,
 	 * otherwise umvu's path resolution fails and the mount cannot be umounted.
 	 * All the other paths return ENOTCONN, as in Linux. */
-	if (retval < 0 && errno == ENOTCONN &&
-			(pathname[0] == 0 || (pathname[0] == '/' && pathname[1] == 0))) {
-		memset(buf, 0, sizeof(*buf));
-		buf->st_mode = S_IFDIR | 0555;
-		buf->st_nlink = 2;
-		buf->st_uid = fusemount->uid;
-		buf->st_gid = fusemount->gid;
-		return 0;
-	}
+	if (retval < 0 && errno == ENOTCONN && isroot)
+		return fuse_root_stat(fusemount, buf, S_IFDIR | 0555);
 
 	/* LRU cleaning of fnbuf */
 	uint64_t nodeid, nlookup;

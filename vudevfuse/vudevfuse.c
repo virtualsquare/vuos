@@ -103,18 +103,6 @@ static void parse_mount_options(struct fusemount_t *fusemount, const char *input
 	}
 }
 
-static int fusemount_confirm(uint8_t type, void *arg, int arglen, struct vuht_entry_t *ht) {
-	(void) type;
-	(void) arg;
-	(void) arglen;
-	struct fusemount_t *fusemount = vuht_get_private_data(ht);
-	//printk("fusemount_confirm %p\n", fusemount);
-	pthread_mutex_lock(&(fusemount->mutex));
-	int retvalue = fusemount->initdata.major > 0;
-	pthread_mutex_unlock(&(fusemount->mutex));
-	return retvalue;
-}
-
 int vu_fuse_mount(const char *source, const char *target,
 		const char *filesystemtype, unsigned long mountflags,
 		const void *data) {
@@ -138,8 +126,10 @@ int vu_fuse_mount(const char *source, const char *target,
 	pthread_mutex_lock(&(fusemount->mutex));
 	fusemount->mountflags = mountflags;
 	parse_mount_options(fusemount, data);
+	/* as in the kernel, the file system is mounted at once: the requests
+	 * wait for the reply to FUSE_INIT (see vu_devfuse_conversation) */
 	fusemount->ht = vuht_pathadd(CHECKPATH, source, target, filesystemtype, mountflags,
-			data, s, 0, fusemount_confirm, fusemount);
+			data, s, 0, NULL, fusemount);
 
 	pthread_mutex_unlock(&(fusemount->mutex));
 	intsem_V(fusemount->sem);

@@ -28,6 +28,7 @@ struct fusemount_t {
 	uint64_t last_unique;
 	struct fuse_init_out initdata;
 	struct fusereq *reqq;
+	struct fusereq *initq; // requests waiting for the reply to FUSE_INIT
 	struct fusereq *replyq;
 	struct fusenode_buf *fnbuf;
 	// mountflags
