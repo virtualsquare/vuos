@@ -508,7 +508,10 @@ void slow_wo_write(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 
 /* pread64, preadv, preadv2 */
 void wi_pread(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
-	if (ht) {
+	if (ht && S_ISDIR(sd->extra->statbuf.st_mode)) {
+		sd->ret_value = -EISDIR;
+		sd->action = SKIPIT;
+	} else if (ht) {
 		int fd = sd->syscall_args[0];
 		int nested = sd->extra->nested;
 		void *private = NULL;
@@ -1009,6 +1012,15 @@ void wi_copy_file_range(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd
 	sd->ret_value = -ENOSYS;
 }
 
+/* read on a directory fails with EISDIR (the default for unsupported
+ * file types is EINVAL) */
+static void dir_wi_read(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
+	if (ht != NULL) {
+		sd->ret_value = -EISDIR;
+		sd->action = SKIPIT;
+	}
+}
+
 __attribute__((constructor))
 	static void init(void) {
 		vu_fnode_set_close_upcall(S_IFREG, file_close_upcall);
@@ -1019,6 +1031,7 @@ __attribute__((constructor))
 		vu_fnode_set_unlink_tmpfile_upcall(file_unlink_tmpfile_upcall);
 		multiplex_read_wrappers(S_IFREG, file_wi_read, NULL, NULL);
 		multiplex_read_wrappers(S_IFBLK, file_wi_read, NULL, NULL);
+		multiplex_read_wrappers(S_IFDIR, dir_wi_read, NULL, NULL);
 		multiplex_read_wrappers(S_IFCHR, slow_wi_read, slow_wd_read, slow_wo_read);
 		multiplex_write_wrappers(S_IFREG, file_wi_write, NULL, NULL);
 		multiplex_write_wrappers(S_IFBLK, file_wi_write, NULL, NULL);
