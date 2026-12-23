@@ -412,6 +412,11 @@ int vu_vufuse_open(const char *pathname, int flags, mode_t mode, void **private)
 			return -1;
 		}
 
+		/* directories are opened by opendir (and closed by releasedir) also
+		 * when O_DIRECTORY is not set (as FUSE in the kernel does) */
+		if (S_ISDIR(buf.st_mode))
+			flags |= O_DIRECTORY;
+
 		if ((flags & O_CREAT) && (flags & O_EXCL)) {
 			fuse_pop_context(ofc);
 			errno = EEXIST;
@@ -744,6 +749,12 @@ int vu_vufuse_getdents64(unsigned int fd, struct dirent64 *dirp, unsigned int co
 		struct fuse *fuse = vu_get_ht_private_data();
 		size_t freadout;
 		printkdebug(F,"GETDENTS", NULL);
+
+		/* directories have O_DIRECTORY in ffi.flags (see vu_vufuse_open) */
+		if (!(ft->ffi.flags & O_DIRECTORY)) {
+			errno = ENOTDIR;
+			return -1;
+		}
 
 		if (ft->dirf == NULL) {
 			int rv;
