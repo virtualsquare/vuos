@@ -1082,6 +1082,13 @@ int vu_fuse_rename(const char *oldpath, const char *newpath, int flags) {
 	if (staterr < 0)
 		return -1;
 
+	/* the node of newpath (if any) has been replaced (or moved to oldpath
+	 * by RENAME_EXCHANGE): the cached newpath -> node mapping must be dropped */
+	uint64_t newnodeid = 0;
+	if (fuse_lstat(fusemount, newpath, &statbuf, &newnodeid, LSTAT_THIS) < 0 ||
+			newnodeid == nodeid)
+		newnodeid = 0;
+
 	const char *oldbasename = fuse_basename(oldpath);
 	if (oldbasename == NULL)
 		return errno = EINVAL, -1;
@@ -1121,6 +1128,15 @@ int vu_fuse_rename(const char *oldpath, const char *newpath, int flags) {
 			.nlookup = nlookup
 		};
 		vu_devfuse_conversation(fusemount, FUSE_FORGET, nodeid,
+				IOV1(&forgetin, sizeof(forgetin)),
+				IOV_NOREPLY, NULL);
+	}
+	if (newnodeid != 0 &&
+			fn_delnode(fusemount->fnbuf, newnodeid, &nlookup) > 0) {
+		struct fuse_forget_in forgetin = {
+			.nlookup = nlookup
+		};
+		vu_devfuse_conversation(fusemount, FUSE_FORGET, newnodeid,
 				IOV1(&forgetin, sizeof(forgetin)),
 				IOV_NOREPLY, NULL);
 	}
