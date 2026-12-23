@@ -95,6 +95,15 @@ int path_check_exceptions(int syscall_number, syscall_arg_t *args) {
 		case __NR_unlinkat:
 		case __NR_readlinkat:
 			return 3;
+		/* the final symlink of the path of a new file (or the new path of
+		 * link and rename) is never followed (EEXIST, or rename replaces it) */
+		case __NR_mkdirat:
+		case __NR_mknodat:
+		case __NR_symlinkat:
+		case __NR_linkat:
+		case __NR_renameat:
+		case __NR_renameat2:
+			return 3;
 		case __NR_statx:
 			return (args[2] & AT_SYMLINK_NOFOLLOW) ? 3 : 2;
 		default:
@@ -116,6 +125,11 @@ static inline int is_at_empty_path(int syscall_number, syscall_arg_t *args) {
 		case __NR_umount2:
 		case __NR_unlinkat:
 		case __NR_readlinkat:
+		case __NR_mkdirat:
+		case __NR_mknodat:
+		case __NR_symlinkat:
+		case __NR_renameat:
+		case __NR_renameat2:
 			return 0;
 		case __NR_linkat:
 			/* AT_EMPTY_PATH refers to oldpath (see wi_link), not to newpath */
