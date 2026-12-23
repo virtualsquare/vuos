@@ -250,6 +250,25 @@ void wi_access(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 }
 
 /* unlink, unlinkat */
+/* unlink of a directory fails with EISDIR, rmdir of a file that is not a
+ * directory fails with ENOTDIR. (mode == 0: the file does not exist, the module
+ * returns the error) */
+static inline int unlink_wrong_type(mode_t mode, syscall_arg_t *ret_value) {
+	if (S_ISDIR(mode)) {
+		*ret_value = -EISDIR;
+		return 1;
+	}
+	return 0;
+}
+
+static inline int rmdir_wrong_type(mode_t mode, syscall_arg_t *ret_value) {
+	if (mode != 0 && !S_ISDIR(mode)) {
+		*ret_value = -ENOTDIR;
+		return 1;
+	}
+	return 0;
+}
+
 void wi_unlink(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	if (ht) {
 		/* standard args */
@@ -270,6 +289,11 @@ void wi_unlink(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		}
 		/* call */
 		sd->action = SKIPIT;
+		/* the kernel VFS checks the type of the file: modules may not */
+		if ((flags & AT_REMOVEDIR) ?
+				rmdir_wrong_type(sd->extra->statbuf.st_mode, &sd->ret_value) :
+				unlink_wrong_type(sd->extra->statbuf.st_mode, &sd->ret_value))
+			return;
 		/* If the AT_REMOVEDIR flag is specified, the unlink syscall acts as a rmdir */
 		if (flags & AT_REMOVEDIR)
 			ret_value = service_syscall(ht, __VU_rmdir)(sd->extra->mpath);
@@ -402,6 +426,9 @@ void wi_rmdir(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		int ret_value;
 		/* call */
 		sd->action = SKIPIT;
+		/* the kernel VFS checks the type of the file: modules may not */
+		if (rmdir_wrong_type(sd->extra->statbuf.st_mode, &sd->ret_value))
+			return;
 		ret_value = service_syscall(ht, __VU_rmdir)(sd->extra->mpath);
 		if (ret_value < 0) {
 			sd->ret_value = -errno;
