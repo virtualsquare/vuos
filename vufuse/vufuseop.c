@@ -528,22 +528,54 @@ off_t vu_vufuse_lseek(int fd, off_t offset, int whence, void *fdprivate)
 		return -1;
 	} else {
 		struct fileinfo *ft =(struct fileinfo *)fdprivate;
-		struct fuse *fuse = vu_get_ht_private_data();
+		struct fuse_context fc, *ofc;
+		off_t newpos;
+		off_t size;
+		int err = 0;
 
 		printkdebug(F,"LSEEK path:%s offset:%jd whence:%d", FILEPATH(ft), (intmax_t)offset, whence);
-		pthread_mutex_lock(&(fuse->mutex));
+		ofc = fuse_push_context(&fc);
+		pthread_mutex_lock(&(fc.fuse->mutex));
 		switch (whence) {
 			case SEEK_SET:
-				ft->pos = offset;
+				newpos = offset;
 				break;
 			case SEEK_CUR:
-				ft->pos += offset;
+				newpos = ft->pos + offset;
 				break;
 			case SEEK_END:
-				ft->pos = vufuse_get_filesize(FILEPATH(ft)) + offset;
+				newpos = vufuse_get_filesize(FILEPATH(ft)) + offset;
+				break;
+			case SEEK_DATA:
+			case SEEK_HOLE:
+				if (fc.fuse->fops.lseek) {
+					newpos = fc.fuse->fops.lseek(FILEPATH(ft), offset, whence, &ft->ffi);
+					if (newpos < 0)
+						err = -newpos;
+				} else {
+					/* no lseek operation: the file has no holes,
+						 it is all data up to EOF (as generic_file_llseek in the kernel) */
+					size = vufuse_get_filesize(FILEPATH(ft));
+					if (offset < 0 || offset >= size)
+						err = ENXIO;
+					else
+						newpos = (whence == SEEK_DATA) ? offset : size;
+				}
+				break;
+			default:
+				err = EINVAL;
 		}
-		pthread_mutex_unlock(&(fuse->mutex));
-		return ft->pos;
+		if (err == 0 && newpos < 0)
+			err = EINVAL;
+		if (err == 0)
+			ft->pos = newpos;
+		fuse_pop_context(ofc);
+		pthread_mutex_unlock(&(fc.fuse->mutex));
+		if (err != 0) {
+			errno = err;
+			return -1;
+		}
+		return newpos;
 	}
 }
 
