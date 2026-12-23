@@ -341,6 +341,10 @@ void wi_mkdir(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		mode = mode & ~vu_fs_get_umask();
 		/* call */
 		sd->action = SKIPIT;
+		if (sd->extra->statbuf.st_mode != 0) {
+			sd->ret_value = -EEXIST;
+			return;
+		}
 		ret_value = service_syscall(ht, __VU_mkdir)(sd->extra->mpath, mode);
 		if (ret_value < 0) {
 			sd->ret_value = -errno;
@@ -376,6 +380,10 @@ void wi_mknod(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		mode = mode & ~vu_fs_get_umask();
 		/* call */
 		sd->action = SKIPIT;
+		if (sd->extra->statbuf.st_mode != 0) {
+			sd->ret_value = -EEXIST;
+			return;
+		}
 		ret_value = service_syscall(ht, __VU_mknod)(sd->extra->mpath, mode, dev);
 		if (ret_value < 0) {
 			sd->ret_value = -errno;
@@ -719,11 +727,15 @@ void wi_symlink(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		int nested = sd->extra->nested;
 		int ret_value;
 		char *target;
+		sd->action = SKIPIT;
+		if (sd->extra->statbuf.st_mode != 0) {
+			sd->ret_value = -EEXIST;
+			return;
+		}
 		if (nested)
 			target = (char *) sd->syscall_args[0];
 		else
 			target = umvu_peekdup_path(sd->syscall_args[0]);
-		sd->action = SKIPIT;
 		ret_value = service_syscall(ht, __VU_symlink)(target, sd->extra->mpath);
 		if (!nested)
 			xfree(target);
