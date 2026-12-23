@@ -50,6 +50,8 @@ struct fusereq *fusereq_dequeue(struct fusereq **tail) {
 
 struct fusereq *fusereq_outqueue(uint64_t unique, struct fusereq **tail) {
 	struct fusereq *prev, *this;
+	if (*tail == NULL) // empty queue
+		return NULL;
 	for (prev = *tail, this = prev->next;
 			this != *tail;
 			prev = this, this = prev->next)
