@@ -331,6 +331,32 @@ int fuse_getgroups(int size, gid_t list[])
 	return ngroups;
 }
 
+#if FUSE_VERSION >= FUSE_MAKE_VERSION(3, 17)
+/* feature flags (libfuse >= 3.17)
+ * capable_ext lists the capabilities offered by the kernel FUSE protocol.
+ * vufuse has none to offer: the struct fuse_conn_info passed to init()
+ * is all zeros, so fuse_set_feature_flag always returns false, as libfuse
+ * does for a capability not supported by the kernel. */
+bool fuse_set_feature_flag(struct fuse_conn_info *conn, uint64_t flag)
+{
+	if (conn->capable_ext & flag) {
+		conn->want_ext |= flag;
+		return true;
+	}
+	return false;
+}
+
+void fuse_unset_feature_flag(struct fuse_conn_info *conn, uint64_t flag)
+{
+	conn->want_ext &= ~flag;
+}
+
+bool fuse_get_feature_flag(struct fuse_conn_info *conn, uint64_t flag)
+{
+	return (conn->want_ext & flag) != 0;
+}
+#endif
+
 struct fuse *__fuse_new(struct fuse_args *args,
 		const struct fuse_operations *op, size_t op_size,
 		void *user_data);
