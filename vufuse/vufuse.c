@@ -292,6 +292,45 @@ struct fuse_context *fuse_get_context(void)
 	return __fuse_context;
 }
 
+/* fuse_getgroups: supplementary group IDs of the process whose request
+ * is being served.
+ * vufuse serves a request in the umvu thread of the calling process:
+ * getgroups(2) is a nested system call, it returns the (virtual)
+ * supplementary groups of that process.
+ * As in libfuse (and unlike getgroups(2)) the return value is always
+ * the total number of groups, even if it is larger than size: at most
+ * size entries are stored in list. */
+int fuse_getgroups(int size, gid_t list[])
+{
+	int ngroups;
+	gid_t *groups;
+	/* no request is being served (e.g. a background thread of the module) */
+	if (fuse_get_context() == NULL)
+		return -EINVAL;
+	if (size < 0)
+		return -EINVAL;
+	ngroups = getgroups(0, NULL);
+	if (ngroups < 0)
+		return -errno;
+	if (size == 0 || ngroups == 0)
+		return ngroups;
+	if (size >= ngroups) {
+		ngroups = getgroups(size, list);
+		return (ngroups < 0) ? -errno : ngroups;
+	}
+	/* list is too short for getgroups(2): get all the groups, copy the first size */
+	groups = malloc(ngroups * sizeof(gid_t));
+	if (groups == NULL)
+		return -ENOMEM;
+	ngroups = getgroups(ngroups, groups);
+	if (ngroups < 0)
+		ngroups = -errno;
+	else
+		memcpy(list, groups, ((size < ngroups) ? size : ngroups) * sizeof(gid_t));
+	free(groups);
+	return ngroups;
+}
+
 struct fuse *__fuse_new(struct fuse_args *args,
 		const struct fuse_operations *op, size_t op_size,
 		void *user_data);
