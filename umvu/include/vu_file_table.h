@@ -31,10 +31,16 @@ typedef void (* unlink_tmpfile_upcall_t)(struct vuht_entry_t *ht, const char *pa
 void vu_fnode_set_unlink_tmpfile_upcall(unlink_tmpfile_upcall_t unlink_tmpfile_upcall);
 
 #define VU_FNODE_CLOSED  ((void *) -1)
+#define VU_FNODE_OPATH  ((void *) -2)
 /* create an f-node:
  *  sfd is the service fd, the file descriptor used by the module to identify the file
  * (private == VU_FNODE_CLOSED) means that the tmp file has no corresponding
  *                              open file. e.g. tmp file for execve
+ * (private == VU_FNODE_OPATH) means that the file has been opened by O_PATH:
+ *                              the module has not opened it (sfd is -1),
+ *                              the f-node holds a reference to ht (dropped at close)
+ * vu_fnode_get_sfd returns NULL as private in both cases: the module never
+ * receives these values.
  */
 struct vu_fnode_t *vu_fnode_create(
 		struct vuht_entry_t *ht,

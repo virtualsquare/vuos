@@ -28,6 +28,8 @@
 	 service/module. It is sent to the kernel. */
 
 #include <string.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <hashtable.h>
 #include <umvu_peekpoke.h>
@@ -60,6 +62,46 @@ struct vuht_entry_t *choice_path(struct syscall_descriptor_t *sd) {
 }
 
 /* The module choice depends on a file descriptor */
+/* O_PATH file descriptors of virtual files: the module has not opened the file.
+ * As in the kernel, only a few system calls are permitted on O_PATH file
+ * descriptors: close, dup*, fstat, fstatfs, fchdir and some fcntl commands.
+ * The other system calls fail with EBADF and are not forwarded to the module.
+ * (*at system calls using an O_PATH file descriptor as dirfd use its path:
+ * choice_path) */
+static int opath_permitted(struct syscall_descriptor_t *sd) {
+	switch (sd->syscall_number) {
+		case __NR_close:
+		case __NR_dup:
+		case __NR_dup2:
+		case __NR_dup3:
+		case __NR_fstat:
+		case __NR_fstatfs:
+		case __NR_fchdir:
+			return 1;
+		case __NR_fcntl:
+			switch (sd->syscall_args[1]) {
+				case F_DUPFD:
+				case F_DUPFD_CLOEXEC:
+				case F_GETFD:
+				case F_SETFD:
+				case F_GETFL:
+					return 1;
+			}
+			return 0;
+		default:
+			return 0;
+	}
+}
+
+static inline void opath_check(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd, int fd) {
+	int flflags;
+	if (ht != NULL && (flflags = vu_fd_get_flflags(fd, sd->extra->nested)) != -1 &&
+			(flflags & O_PATH) && !opath_permitted(sd)) {
+		sd->ret_value = -EBADF;
+		sd->action = SKIPIT;
+	}
+}
+
 struct vuht_entry_t *choice_fd(struct syscall_descriptor_t *sd) {
 	struct syscall_extra_t *extra = sd->extra;
 	int fd = sd->syscall_args[0];
@@ -76,6 +118,7 @@ struct vuht_entry_t *choice_fd(struct syscall_descriptor_t *sd) {
 		set_vepoch(vuht_get_vepoch(ht));
 		vuht_pick_again(ht);
 	}
+	opath_check(ht, sd, fd);
 	return ht;
 }
 
@@ -95,6 +138,7 @@ struct vuht_entry_t *choice_ioctl(struct syscall_descriptor_t *sd) {
 	if (ht) {
 		set_vepoch(vuht_get_vepoch(ht));
 		vuht_pick_again(ht);
+		opath_check(ht, sd, fd);
 	} else
 		ht = vuht_pick(CHECKIOCTL, &request, NULL, SET_EPOCH);
 	printkdebug(c, "ioctl %d %s: %c ht %p", fd, extra->path,
@@ -200,6 +244,7 @@ struct vuht_entry_t *choice_mmap(struct syscall_descriptor_t *sd) {
 		set_vepoch(vuht_get_vepoch(ht));
 		vuht_pick_again(ht);
 	}
+	opath_check(ht, sd, fd);
 	return ht;
 }
 
@@ -221,6 +266,7 @@ struct vuht_entry_t *choice_fd2(struct syscall_descriptor_t *sd) {
 		set_vepoch(vuht_get_vepoch(ht));
 		vuht_pick_again(ht);
 	}
+	opath_check(ht, sd, fd);
 	return ht;
 }
 

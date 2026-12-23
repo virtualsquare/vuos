@@ -29,6 +29,7 @@
 #include <xstat.h>
 #include <vu_vnode.h>
 #include <vu_file_table.h>
+#include <hashtable.h>
 
 #define UPDATABLE_FLAGS (O_APPEND | O_ASYNC | O_DIRECT | O_NOATIME | O_NONBLOCK)
 
@@ -120,7 +121,12 @@ int vu_fnode_close(struct vu_fnode_t *fnode) {
 		/* it should never fail. */
 		if (fnode->private == VU_FNODE_CLOSED)
 			ret_value = 0;
-		else
+		else if (fnode->private == VU_FNODE_OPATH) {
+			/* O_PATH: the module has not opened the file */
+			if (fnode->ht != NULL)
+				vuht_drop(fnode->ht);
+			ret_value = 0;
+		} else
 			ret_value = vu_fnode_close_upcall[S_MODE2TYPE(fnode->mode)](fnode->ht, fnode->sfd, fnode->private);
 		pthread_rwlock_destroy(&fnode->lock);
 		xfree(oldfnode);
@@ -192,7 +198,8 @@ int vu_fnode_get_sfd(struct vu_fnode_t *v, void **pprivate) {
 	pthread_rwlock_rdlock(&v->lock);
 	ret_value = v->sfd;
 	if (pprivate != NULL)
-		*pprivate = v->private;
+		*pprivate = (v->private == VU_FNODE_CLOSED || v->private == VU_FNODE_OPATH) ?
+			NULL : v->private;
 	pthread_rwlock_unlock(&v->lock);
 	return ret_value;
 }

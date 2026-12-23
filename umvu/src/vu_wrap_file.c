@@ -88,6 +88,19 @@ static int tmpfile_setpath(struct vuht_entry_t *ht, struct syscall_descriptor_t 
 	return 0;
 }
 
+/* O_PATH: as in the kernel the file is not opened, the module is not involved.
+ * The file must exist, all the flags but O_DIRECTORY, O_NOFOLLOW and O_CLOEXEC
+ * are ignored (O_NOFOLLOW has already been used to get the path). */
+static int opath_open(struct syscall_descriptor_t *sd, int flags, void **private) {
+	int mode = sd->extra->statbuf.st_mode;
+	if (mode == 0)
+		return errno = (sd->extra->path_errno != 0) ? sd->extra->path_errno : ENOENT, -1;
+	if ((flags & O_DIRECTORY) && !S_ISDIR(mode))
+		return errno = ENOTDIR, -1;
+	*private = VU_FNODE_OPATH;
+	return 0;
+}
+
 void wi_open(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	int nested = sd->extra->nested;
 	if (ht) {
@@ -121,6 +134,8 @@ void wi_open(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		mode = mode & ~vu_fs_get_umask();
 		/* call */
 		sd->action = SKIPIT;
+		if (flags & O_PATH)
+			flags &= O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
 		openflags = flags;
 		if ((flags & O_TMPFILE) == O_TMPFILE) {
 			if ((ret_value = tmpfile_setpath(ht, sd, flags)) < 0) {
@@ -129,7 +144,10 @@ void wi_open(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 			}
 			openflags = (flags & ~O_TMPFILE) | O_CREAT | O_EXCL;
 		}
-		ret_value = service_syscall(ht, __VU_open)(sd->extra->mpath, openflags, mode, &private);
+		if (flags & O_PATH)
+			ret_value = opath_open(sd, flags, &private);
+		else
+			ret_value = service_syscall(ht, __VU_open)(sd->extra->mpath, openflags, mode, &private);
 		if (ret_value < 0) {
 			sd->ret_value = -errno;
 			return;
@@ -140,7 +158,9 @@ void wi_open(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 				service_syscall(ht, __VU_lstat)(sd->extra->mpath, &sd->extra->statbuf, AT_SYMLINK_NOFOLLOW, ret_value, private);
 			if ((flags & O_TRUNC) && ((flags & O_ACCMODE) != O_RDONLY))
 				sd->extra->statbuf.st_size = 0;
-			fnode = vu_fnode_create(ht, sd->extra->path, &sd->extra->statbuf, flags, ret_value, private);
+			/* O_PATH: sfd is -1 (the module has not opened the file) */
+			fnode = vu_fnode_create(ht, sd->extra->path, &sd->extra->statbuf, flags,
+					(flags & O_PATH) ? -1 : ret_value, private);
 			vuht_pick_again(ht);
 			if (nested) {
 				/* do not use DOIT_CB_AFTER: open must be real, not further virtualized, wo_open won't be called. */
@@ -705,6 +725,13 @@ void wi_fcntl(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 				}
 				return;
 			case F_GETFL:
+				ret_value = vu_fd_get_flflags(fd, nested);
+				if (ret_value != -1 && (ret_value & O_PATH)) {
+					/* O_PATH: the module has not opened the file */
+					sd->ret_value = ret_value;
+					sd->action = SKIPIT;
+					return;
+				}
 				ret_value = service_syscall(ht, __VU_fcntl)(sfd, F_GETFL, 0, private);
 				if (ret_value < 0) {
 					sd->ret_value = -errno;
