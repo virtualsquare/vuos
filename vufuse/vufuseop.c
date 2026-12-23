@@ -388,7 +388,15 @@ int vu_vufuse_open(const char *pathname, int flags, mode_t mode, void **private)
 		return -1;
 	}
 
-	if ( (flags & (O_DIRECTORY)) && (!S_ISDIR(buf.st_mode))) {
+	/* the file does not exist (or getattr failed) and it must not be created */
+	if (exists_err != 0 && !(flags & O_CREAT)) {
+		fuse_pop_context(ofc);
+		errno = -exists_err;
+		pthread_mutex_unlock(&(fc.fuse->mutex));
+		return -1;
+	}
+
+	if (exists_err == 0 && (flags & O_DIRECTORY) && !S_ISDIR(buf.st_mode)) {
 		fuse_pop_context(ofc);
 		errno = ENOTDIR;
 		pthread_mutex_unlock(&(fc.fuse->mutex));
@@ -405,6 +413,7 @@ int vu_vufuse_open(const char *pathname, int flags, mode_t mode, void **private)
 		}
 
 		if ((flags & O_CREAT) && (flags & O_EXCL)) {
+			fuse_pop_context(ofc);
 			errno = EEXIST;
 			pthread_mutex_unlock(&(fc.fuse->mutex));
 			return -1;
