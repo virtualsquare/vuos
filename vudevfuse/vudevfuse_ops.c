@@ -102,13 +102,6 @@ static void fuse2statfs(struct statfs *buf, struct fuse_kstatfs *fs) {
 	buf->f_frsize = fs->frsize;
 }
 
-#define err_return_unlock(MUTEX, ERRNO) \
-	do { \
-		pthread_mutex_unlock(MUTEX); \
-		errno = (ERRNO); \
-		return -1; \
-	} while (0);
-
 static const char *fuse_basename(const char *path) {
 	const char *basename = strrchr(path, '/');
 	if (basename == NULL || basename[1] == 0)
@@ -402,9 +395,8 @@ int vu_fuse_close(int fd, void *fdprivate) {
 			IOV1(&releasein, sizeof(releasein)),
 			IOV0, NULL);
 
-	if (err < 0)
-		err_return_unlock(&(fusefile->mutex), -err);
-
+	/* the file is closed anyway: free fusefile also if FUSE_RELEASE failed
+	 * (e.g. ENOTCONN, the daemon has gone) */
 	if (fusefile->dir != NULL)
 		fclose(fusefile->dir);
 
@@ -413,6 +405,8 @@ int vu_fuse_close(int fd, void *fdprivate) {
 	pthread_mutex_destroy(&(fusefile->mutex));
 	free(fusefile);
 
+	if (err < 0)
+		return errno = -err, -1;
 	return 0;
 }
 
