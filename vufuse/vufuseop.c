@@ -404,14 +404,6 @@ int vu_vufuse_open(const char *pathname, int flags, mode_t mode, void **private)
 	}
 
 	if (exists_err == 0) { /* the file exists*/
-		if ((flags & O_ACCMODE) != O_RDONLY && (S_ISDIR(buf.st_mode))) {
-			fuse_pop_context(ofc);
-			printkdebug(F,"OPEN S_ISDIR %x", buf.st_mode);
-			errno = EISDIR;
-			pthread_mutex_unlock(&(fc.fuse->mutex));
-			return -1;
-		}
-
 		/* directories are opened by opendir (and closed by releasedir) also
 		 * when O_DIRECTORY is not set (as FUSE in the kernel does) */
 		if (S_ISDIR(buf.st_mode))
