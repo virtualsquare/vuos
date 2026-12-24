@@ -44,6 +44,8 @@
 /* self-virtualization syscall request capturing function. */
 /* wrappers for nested vritualization are the same used by vu_execute.c */
 static long int capture_nested_syscall(long int syscall_number, ...) {
+	/* as the kernel and the C library: errno changes only if the system call fails */
+	int saved_errno = errno;
 	va_list ap;
 	struct syscall_extra_t extra;
 	struct syscall_descriptor_t sd = {.extra = &extra, .inout = NULL};
@@ -102,7 +104,8 @@ static long int capture_nested_syscall(long int syscall_number, ...) {
 	if (ret_value < 0) {
 		errno = -ret_value;
 		ret_value = -1;
-	}
+	} else
+		errno = saved_errno;
 	return ret_value;
 }
 
