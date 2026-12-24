@@ -318,8 +318,6 @@ int vu_fuse_open(const char *pathname, int flags, mode_t mode, void **fdprivate)
 		filemode = statbuf.st_mode;
 		if ((flags & O_DIRECTORY) && (!S_ISDIR(filemode)))
 			return free(fusefile), errno = ENOTDIR, -1;
-		if ((flags & O_ACCMODE) != O_RDONLY && (S_ISDIR(filemode)))
-			return free(fusefile), errno = EISDIR, -1;
 
 		int fuse_open_opendir =
 			(S_ISDIR(filemode)) ? FUSE_OPENDIR : FUSE_OPEN;
