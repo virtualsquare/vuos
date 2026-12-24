@@ -136,6 +136,14 @@ void wi_open(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		sd->action = SKIPIT;
 		if (flags & O_PATH)
 			flags &= O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
+		/* as in Linux: an existing directory cannot be opened for writing,
+		 * nor with O_TRUNC or O_CREAT (O_PATH and O_TMPFILE are permitted) */
+		else if (S_ISDIR(sd->extra->statbuf.st_mode) &&
+				(flags & O_TMPFILE) != O_TMPFILE &&
+				((flags & O_ACCMODE) != O_RDONLY || (flags & (O_TRUNC | O_CREAT)))) {
+			sd->ret_value = -EISDIR;
+			return;
+		}
 		openflags = flags;
 		if ((flags & O_TMPFILE) == O_TMPFILE) {
 			if ((ret_value = tmpfile_setpath(ht, sd, flags)) < 0) {
