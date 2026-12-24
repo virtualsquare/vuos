@@ -348,8 +348,17 @@ int vu_fuse_open(const char *pathname, int flags, mode_t mode, void **fdprivate)
 					IOV1(&setattrin, sizeof(setattrin)),
 					IOV1(&attrout, sizeof(attrout)), NULL);
 
-			if (err < 0)
-				return errno = -err, -1;
+			if (err < 0) {
+				/* the daemon has opened the file: release it */
+				struct fuse_release_in releasein = {
+					.fh = openout.fh,
+					.flags = flags
+				};
+				vu_devfuse_conversation(fusemount, FUSE_RELEASE, nodeid,
+						IOV1(&releasein, sizeof(releasein)),
+						IOV0, NULL);
+				return free(fusefile), errno = -err, -1;
+			}
 
 			fn_updatenode(fusemount->fnbuf, nodeid, &attrout);
 		}
