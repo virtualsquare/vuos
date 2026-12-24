@@ -241,7 +241,10 @@ int vu_fuse_lstat(char *pathname, struct vu_stat *buf, int flags, int sfd, void 
 	if (retval < 0 && errno == ENOTCONN && isroot)
 		return fuse_root_stat(fusemount, buf, S_IFDIR | 0555);
 
-	/* LRU cleaning of fnbuf */
+	/* LRU cleaning of fnbuf.
+	 * errno must not change: it is the error of fuse_lstat
+	 * (e.g. ENOENT: umvu's path resolution permits a new leaf) */
+	int saved_errno = errno;
 	uint64_t nodeid, nlookup;
 	while ((nodeid = fn_forgetlru(fusemount->fnbuf, &nlookup)) > 0) {
 		struct fuse_forget_in forgetin = {
@@ -252,6 +255,7 @@ int vu_fuse_lstat(char *pathname, struct vu_stat *buf, int flags, int sfd, void 
 				IOV1(&forgetin, sizeof(forgetin)),
 				IOV_NOREPLY, NULL);
 	}
+	errno = saved_errno;
 
 	return retval;
 }
