@@ -271,8 +271,16 @@ void wi_close(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		/* do not use DOIT_CB_AFTER: close must be real, not further virtualized */
 		int fd = sd->syscall_args[0];
 		int ret_value = vu_fd_close(fd, VU_NESTED);
-		sd->ret_value = ret_value < 0 ? -errno : 0;
-		r_close(fd);
+		int close_errno = errno;
+		/* the fd table has no entry for some file descriptors of the modules
+		 * (e.g. eventfd): vu_fd_close fails with EBADF, it is not an error.
+		 * EBADF only if the real file descriptor is not valid. */
+		if (r_close(fd) < 0)
+			sd->ret_value = -errno;
+		else if (ret_value < 0 && close_errno != EBADF)
+			sd->ret_value = -close_errno;
+		else
+			sd->ret_value = 0;
 		sd->action = SKIPIT;
 	} else {
 		sd->action = DOIT_CB_AFTER;
