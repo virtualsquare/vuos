@@ -16,6 +16,9 @@ extern struct vuht_entry_t *devfuse_ht;
 #define FUSE_SUPER_MAGIC 0x65735546
 #endif
 
+/* directories share FUSE_DIRLOCKS locks, by nodeid */
+#define FUSE_DIRLOCKS 64
+
 struct fusemount_t {
 	struct vuht_entry_t *ht;
 	pthread_mutex_t mutex;
@@ -31,6 +34,7 @@ struct fusemount_t {
 	struct fusereq *initq; // requests waiting for the reply to FUSE_INIT
 	struct fusereq *replyq;
 	struct fusenode_buf *fnbuf;
+	pthread_mutex_t dirlock[FUSE_DIRLOCKS]; // see fuse_dirlock
 	// mountflags
 };
 

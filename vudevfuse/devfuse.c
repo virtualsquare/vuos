@@ -101,6 +101,8 @@ int vu_devfuse_open(const char *pathname, int flags, mode_t mode, void **fdpriva
 	fusemount->gid = getegid();
 	fusemount->fnbuf = fn_init(FUSENODE_BUFSIZE);
 	pthread_mutex_init(&(fusemount->mutex), NULL);
+	for (int i = 0; i < FUSE_DIRLOCKS; i++)
+		pthread_mutex_init(&(fusemount->dirlock[i]), NULL);
 	/* interruptible: the daemon's read(2) on /dev/fuse must never block
 	 * inside the module, see vu_devfuse_read */
 	fusemount->sem = intsem_open(0);
@@ -116,6 +118,8 @@ void fusemount_free(struct fusemount_t *fusemount) {
 	pthread_mutex_unlock(&(fusemount->mutex));
 	if (delete) {
 		fn_fini(fusemount->fnbuf);
+		for (int i = 0; i < FUSE_DIRLOCKS; i++)
+			pthread_mutex_destroy(&(fusemount->dirlock[i]));
 		pthread_mutex_destroy(&(fusemount->mutex));
 		free(fusemount);
 	}
