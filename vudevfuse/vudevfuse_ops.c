@@ -352,6 +352,11 @@ int vu_fuse_open(const char *pathname, int flags, mode_t mode, void **fdprivate)
 		if (staterr < 0)
 			return free(fusefile), -1;
 
+		if ((flags & (O_CREAT | O_EXCL)) == (O_CREAT | O_EXCL)) {
+			fuse_unpin(fusemount, nodeid);
+			return free(fusefile), errno = EEXIST, -1;
+		}
+
 		filemode = statbuf.st_mode;
 		if ((flags & O_DIRECTORY) && (!S_ISDIR(filemode))) {
 			fuse_unpin(fusemount, nodeid);
