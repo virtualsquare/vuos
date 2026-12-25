@@ -794,6 +794,7 @@ void wi_rename(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		int dirfd;
 		uintptr_t oldaddr;
 		int flags = 0;
+		struct vu_stat oldstat;
 		epoch_t e;
 		switch (syscall_number) {
 			case __NR_rename: dirfd = AT_FDCWD;
@@ -816,7 +817,7 @@ void wi_rename(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		}
 		e = set_vepoch(sd->extra->epoch);
 		/* old/src path must be canonicalized */
-		oldpath = get_path(dirfd, oldaddr, NULL, 0, NULL, nested);
+		oldpath = get_path(dirfd, oldaddr, &oldstat, 0, NULL, nested);
 		if (oldpath == NULL) {
 			sd->ret_value = -errno;
 			set_vepoch(e);
@@ -833,6 +834,11 @@ void wi_rename(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 			return;
 		}
 		/* the kernel VFS checks these conditions: modules may not */
+		if (oldstat.st_mode == 0) {
+			xfree(oldpath);
+			sd->ret_value = -ENOENT;
+			return;
+		}
 		if ((flags & RENAME_NOREPLACE) && sd->extra->statbuf.st_mode != 0) {
 			xfree(oldpath);
 			sd->ret_value = -EEXIST;
@@ -854,6 +860,13 @@ void wi_rename(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		if (is_descendant(oldpath, sd->extra->path)) {
 			xfree(oldpath);
 			sd->ret_value = (flags & RENAME_EXCHANGE) ? -EINVAL : -ENOTEMPTY;
+			return;
+		}
+		/* a directory can replace only a directory, and vice versa */
+		if (!(flags & RENAME_EXCHANGE) && sd->extra->statbuf.st_mode != 0 &&
+				S_ISDIR(oldstat.st_mode) != S_ISDIR(sd->extra->statbuf.st_mode)) {
+			xfree(oldpath);
+			sd->ret_value = S_ISDIR(oldstat.st_mode) ? -ENOTDIR : -EISDIR;
 			return;
 		}
 		ret_value = service_syscall(ht, __VU_rename)(vuht_path2mpath(ht, oldpath), sd->extra->mpath, flags);
