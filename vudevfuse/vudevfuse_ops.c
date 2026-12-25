@@ -52,9 +52,11 @@ VU_PROTOTYPES(fuse)
 		FILE *dir;
 	};
 
-// for lstat parent arg:
+// for lstat flags arg:
 #define LSTAT_THIS 0
 #define LSTAT_PARENT 1
+// pin the node (see fusenode.h). The caller must unpin it (fuse_unpin)
+#define LSTAT_PIN 2
 
 /*heuristics for file system which does not set st_ino */
 static inline unsigned long hash_inodeno (const char *s) {
@@ -109,11 +111,13 @@ static const char *fuse_basename(const char *path) {
 	return basename + 1;
 }
 
+static void fuse_unpin(struct fusemount_t *fusemount, uint64_t nodeid);
+
 static int fuse_getstat(struct fusemount_t *fusemount,  char *path,
-		int dirlen, struct fuse_attr *attr, uint64_t dirid, uint64_t *nodeid) {
+		int dirlen, struct fuse_attr *attr, uint64_t dirid, uint64_t *nodeid, int pin) {
 	char *name = path + dirlen + 1;
 	//printf("path |%s| dir |%.*s| name |%s| %p\n", path, dirlen, path, name, nodeid);
-	*nodeid = fn_get(fusemount->fnbuf, path, attr);
+	*nodeid = pin ? fn_get_pin(fusemount->fnbuf, path, attr) : fn_get(fusemount->fnbuf, path, attr);
 	if (*nodeid == 0) {
 		struct fuse_entry_out entryout;
 		int err = vu_devfuse_conversation(fusemount, FUSE_LOOKUP, dirid,
@@ -122,7 +126,10 @@ static int fuse_getstat(struct fusemount_t *fusemount,  char *path,
 		if (err < 0)
 			return errno = -err, -1;
 		*nodeid = entryout.nodeid;
-		fn_add(fusemount->fnbuf, path, &entryout);
+		if (!pin)
+			fn_add(fusemount->fnbuf, path, &entryout);
+		else if (fn_add_pin(fusemount->fnbuf, path, &entryout) < 0)
+			return errno = ENOMEM, -1;
 		if (attr)
 			*attr = entryout.attr;
 	} else if (attr != NULL && attr->mode == 0) {
@@ -131,27 +138,31 @@ static int fuse_getstat(struct fusemount_t *fusemount,  char *path,
 		int err = vu_devfuse_conversation(fusemount, FUSE_GETATTR, *nodeid,
 				IOV1(&attrin, sizeof(attrin)),
 				IOV1(&attrout, sizeof(attrout)), NULL);
-		if (err < 0)
+		if (err < 0) {
+			if (pin)
+				fuse_unpin(fusemount, *nodeid);
 			return errno = -err, -1;
+		}
 		fn_updatenode(fusemount->fnbuf, *nodeid, &attrout);
 		*attr = attrout.attr;
 	}
 	return 0;
 }
 
+/* pin: pin the node of path (not the nodes of its directories) */
 static int fuse_recstat(struct fusemount_t *fusemount, char *path,
-		struct fuse_attr *attr, uint64_t *nodeid) {
+		struct fuse_attr *attr, uint64_t *nodeid, int pin) {
 	char *slash = strrchr(path, '/');
 	// printf("rec %s\n", path);
 	if (slash) {
 		uint64_t dirid;
 		*slash = 0;
-		if (fuse_recstat(fusemount, path, NULL, &dirid) < 0)
+		if (fuse_recstat(fusemount, path, NULL, &dirid, 0) < 0)
 			return -1;
 		*slash = '/';
-		return fuse_getstat(fusemount, path, slash - path, attr, dirid, nodeid);
+		return fuse_getstat(fusemount, path, slash - path, attr, dirid, nodeid, pin);
 	} else
-		return fuse_getstat(fusemount, path, 0, attr, FUSE_ROOT_ID, nodeid);
+		return fuse_getstat(fusemount, path, 0, attr, FUSE_ROOT_ID, nodeid, pin);
 }
 
 static int path_len(const char *path, int parent) {
@@ -166,14 +177,14 @@ static int path_len(const char *path, int parent) {
 }
 
 static int fuse_lstat(struct fusemount_t *fusemount, const char *path,
-		struct vu_stat *buf, uint64_t *nodeid, int parent) {
-	int pathlen = path_len(path, parent);
+		struct vu_stat *buf, uint64_t *nodeid, int flags) {
+	int pathlen = path_len(path, flags & LSTAT_PARENT);
 	char pathbuf[pathlen + 1];
 	sprintf(pathbuf, "%.*s", pathlen, path);
 	if (pathbuf[1] == 0) pathbuf[0] = 0; // '/' exception
 	uint64_t rnodeid;
 	struct fuse_attr attr;
-	int staterr = fuse_recstat(fusemount, pathbuf, &attr, &rnodeid);
+	int staterr = fuse_recstat(fusemount, pathbuf, &attr, &rnodeid, flags & LSTAT_PIN);
 	if (staterr < 0)
 		return staterr;
 	if (nodeid)
@@ -202,6 +213,21 @@ static void fuse_send_forget(struct fusemount_t *fusemount, uint64_t nodeid, uin
 	vu_devfuse_conversation(fusemount, FUSE_FORGET, nodeid,
 			IOV1(&forgetin, sizeof(forgetin)),
 			IOV_NOREPLY, NULL);
+}
+
+/* as in Linux, the node of an open file is not forgotten: FUSE_FORGET is
+ * deferred after the last unpin (see fusenode.h) */
+static void fuse_forget(struct fusemount_t *fusemount, uint64_t nodeid, uint64_t nlookup) {
+	nlookup = fn_forget(fusemount->fnbuf, nodeid, nlookup);
+	if (nlookup > 0)
+		fuse_send_forget(fusemount, nodeid, nlookup);
+}
+
+/* the end of a pin: the deferred FUSE_FORGET, if any */
+static void fuse_unpin(struct fusemount_t *fusemount, uint64_t nodeid) {
+	uint64_t nlookup = fn_unpin(fusemount->fnbuf, nodeid);
+	if (nlookup > 0)
+		fuse_send_forget(fusemount, nodeid, nlookup);
 }
 
 static int fuse_send_release(struct fusemount_t *fusemount, int opcode, uint64_t nodeid,
@@ -260,7 +286,7 @@ int vu_fuse_lstat(char *pathname, struct vu_stat *buf, int flags, int sfd, void 
 	int saved_errno = errno;
 	uint64_t nodeid, nlookup;
 	while ((nodeid = fn_forgetlru(fusemount->fnbuf, &nlookup)) > 0)
-		fuse_send_forget(fusemount, nodeid, nlookup);
+		fuse_forget(fusemount, nodeid, nlookup);
 	errno = saved_errno;
 
 	return retval;
@@ -286,7 +312,8 @@ int vu_fuse_open(const char *pathname, int flags, mode_t mode, void **fdprivate)
 	if (fusefile == NULL)
 		return errno = ENOMEM, -1;
 
-	int staterr = fuse_lstat(fusemount, pathname, &statbuf, &nodeid, LSTAT_THIS);
+	/* the node is pinned from the lookup to the last close (see fusenode.h) */
+	int staterr = fuse_lstat(fusemount, pathname, &statbuf, &nodeid, LSTAT_THIS | LSTAT_PIN);
 	struct fuse_open_out openout;
 
 	if (staterr < 0 && errno == ENOENT && (flags & O_CREAT)) {
@@ -315,15 +342,21 @@ int vu_fuse_open(const char *pathname, int flags, mode_t mode, void **fdprivate)
 
 		nodeid = entryout.nodeid;
 		filemode = entryout.attr.mode;
-		fn_add(fusemount->fnbuf, pathname, &entryout);
+		if (fn_add_pin(fusemount->fnbuf, pathname, &entryout) < 0) {
+			/* the daemon has opened the file: release it */
+			fuse_send_release(fusemount, FUSE_RELEASE, nodeid, openout.fh, flags);
+			return free(fusefile), errno = ENOMEM, -1;
+		}
 		flags &= ~_O_OPENONLY;
 	} else {
 		if (staterr < 0)
 			return free(fusefile), -1;
 
 		filemode = statbuf.st_mode;
-		if ((flags & O_DIRECTORY) && (!S_ISDIR(filemode)))
+		if ((flags & O_DIRECTORY) && (!S_ISDIR(filemode))) {
+			fuse_unpin(fusemount, nodeid);
 			return free(fusefile), errno = ENOTDIR, -1;
+		}
 
 		int fuse_open_opendir =
 			(S_ISDIR(filemode)) ? FUSE_OPENDIR : FUSE_OPEN;
@@ -339,8 +372,10 @@ int vu_fuse_open(const char *pathname, int flags, mode_t mode, void **fdprivate)
 				IOV1(&openin, sizeof(openin)),
 				IOV1(&openout, sizeof(openout)), NULL);
 
-		if (err < 0)
+		if (err < 0) {
+			fuse_unpin(fusemount, nodeid);
 			return free(fusefile), errno = -err, -1;
+		}
 
 		if (trunc) {
 			struct fuse_setattr_in setattrin = {
@@ -357,6 +392,7 @@ int vu_fuse_open(const char *pathname, int flags, mode_t mode, void **fdprivate)
 			if (err < 0) {
 				/* the daemon has opened the file: release it */
 				fuse_send_release(fusemount, FUSE_RELEASE, nodeid, openout.fh, flags);
+				fuse_unpin(fusemount, nodeid);
 				return free(fusefile), errno = -err, -1;
 			}
 
@@ -395,6 +431,7 @@ int vu_fuse_close(int fd, void *fdprivate) {
 
 	int err = fuse_send_release(fusemount, fuse_rel_reldir, fusefile->nodeid,
 			fusefile->fh, fusefile->flags);
+	fuse_unpin(fusemount, fusefile->nodeid);
 
 	/* the file is closed anyway: free fusefile also if FUSE_RELEASE failed
 	 * (e.g. ENOTCONN, the daemon has gone) */
@@ -798,7 +835,7 @@ int vu_fuse_unlink(const char *pathname) {
 
 	uint64_t nlookup;
 	if (fn_delnode(fusemount->fnbuf, nodeid, &nlookup) > 0)
-		fuse_send_forget(fusemount, nodeid, nlookup);
+		fuse_forget(fusemount, nodeid, nlookup);
 	return 0;
 }
 
@@ -836,7 +873,7 @@ int vu_fuse_rmdir(const char *pathname) {
 
 	uint64_t nlookup;
 	if (fn_delnode(fusemount->fnbuf, nodeid, &nlookup) > 0)
-		fuse_send_forget(fusemount, nodeid, nlookup);
+		fuse_forget(fusemount, nodeid, nlookup);
 	return 0;
 }
 
@@ -1132,10 +1169,10 @@ int vu_fuse_rename(const char *oldpath, const char *newpath, int flags) {
 
 	uint64_t nlookup;
 	if (fn_delnode(fusemount->fnbuf, nodeid, &nlookup) > 0)
-		fuse_send_forget(fusemount, nodeid, nlookup);
+		fuse_forget(fusemount, nodeid, nlookup);
 	if (newnodeid != 0 &&
 			fn_delnode(fusemount->fnbuf, newnodeid, &nlookup) > 0)
-		fuse_send_forget(fusemount, newnodeid, nlookup);
+		fuse_forget(fusemount, newnodeid, nlookup);
 	return 0;
 }
 

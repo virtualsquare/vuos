@@ -47,6 +47,14 @@ struct fusenode {
 	char path[];
 };
 
+/* pinned nodes (see fusenode.h) */
+struct fuseopen {
+	struct list_head link;
+	uint64_t nodeid;
+	uint64_t npin;     // number of pins
+	uint64_t nforget;  // lookups to forget after the last unpin
+};
+
 struct fusenode_buf {
 	pthread_mutex_t mutex;
 	int count;
@@ -54,6 +62,7 @@ struct fusenode_buf {
 	struct list_head path_ht[FUSENODE_HT_SIZE];
 	struct list_head node_ht[FUSENODE_HT_SIZE];
 	struct list_head lru;
+	struct list_head open_ht[FUSENODE_HT_SIZE];
 };
 
 static const struct fuse_attr null_attr;
@@ -84,8 +93,32 @@ static int timespec_cmp(struct timespec *a, struct timespec *b) {
 	return 0;
 }
 
-uint64_t fn_get(struct fusenode_buf *ht,
-		const char *path, struct fuse_attr *attr) {
+static struct fuseopen *fn_searchopen(struct fusenode_buf *ht, uint64_t nodeid) {
+	struct fuseopen *scan;
+	list_for_each_entry(scan, &ht->open_ht[nodeid & FUSENODE_HT_MASK], link) {
+		if (nodeid == scan->nodeid)
+			return scan;
+	}
+	return NULL;
+}
+
+/* pin nodeid, the mutex must be locked.
+ * it returns -1 if there is no memory */
+static int fn_pin_locked(struct fusenode_buf *ht, uint64_t nodeid) {
+	struct fuseopen *this = fn_searchopen(ht, nodeid);
+	if (this == NULL) {
+		this = calloc(1, sizeof(*this));
+		if (this == NULL)
+			return -1;
+		this->nodeid = nodeid;
+		list_add(&this->link, &ht->open_ht[nodeid & FUSENODE_HT_MASK]);
+	}
+	this->npin++;
+	return 0;
+}
+
+static uint64_t fn_get_common(struct fusenode_buf *ht,
+		const char *path, struct fuse_attr *attr, int pin) {
 	uint64_t hash = fusenode_hashsum(path);
 	uint64_t nodeid = 0;
 	struct fusenode *scan;
@@ -109,6 +142,9 @@ uint64_t fn_get(struct fusenode_buf *ht,
 			list_del(&scan->lrulink);
 			list_add(&scan->lrulink, &ht->lru);
 			nodeid = scan->nodeid;
+			/* no memory to pin the node: as a cache miss */
+			if (pin && fn_pin_locked(ht, nodeid) < 0)
+				nodeid = 0;
 			break;
 		}
 	}
@@ -117,8 +153,19 @@ uint64_t fn_get(struct fusenode_buf *ht,
 	return nodeid;
 }
 
-void fn_add(struct fusenode_buf *ht,
-		const char *path, struct fuse_entry_out *entry) {
+uint64_t fn_get(struct fusenode_buf *ht,
+		const char *path, struct fuse_attr *attr) {
+	return fn_get_common(ht, path, attr, 0);
+}
+
+uint64_t fn_get_pin(struct fusenode_buf *ht,
+		const char *path, struct fuse_attr *attr) {
+	return fn_get_common(ht, path, attr, 1);
+}
+
+static int fn_add_common(struct fusenode_buf *ht,
+		const char *path, struct fuse_entry_out *entry, int pin) {
+	int retval = 0;
 	struct fusenode *scan;
 	struct fusenode *this = NULL;
 	uint64_t hash = fusenode_hashsum(path);
@@ -156,7 +203,20 @@ void fn_add(struct fusenode_buf *ht,
 		expiretime(&this->attr_expire, &now, entry->attr_valid, entry->attr_valid_nsec);
 		list_add(&this->lrulink, &ht->lru);
 	}
+	if (pin)
+		retval = fn_pin_locked(ht, entry->nodeid);
 	pthread_mutex_unlock(&ht->mutex);
+	return retval;
+}
+
+void fn_add(struct fusenode_buf *ht,
+		const char *path, struct fuse_entry_out *entry) {
+	fn_add_common(ht, path, entry, 0);
+}
+
+int fn_add_pin(struct fusenode_buf *ht,
+		const char *path, struct fuse_entry_out *entry) {
+	return fn_add_common(ht, path, entry, 1);
 }
 
 uint64_t fn_getnode(struct fusenode_buf *ht,
@@ -239,6 +299,30 @@ uint64_t fn_forgetlru(struct fusenode_buf *ht, uint64_t *nlookup) {
 	return nodeid;
 }
 
+uint64_t fn_unpin(struct fusenode_buf *ht, uint64_t nodeid) {
+	uint64_t nforget = 0;
+	pthread_mutex_lock(&ht->mutex);
+	struct fuseopen *this = fn_searchopen(ht, nodeid);
+	if (this != NULL && --this->npin == 0) {
+		nforget = this->nforget;
+		list_del(&this->link);
+		free(this);
+	}
+	pthread_mutex_unlock(&ht->mutex);
+	return nforget;
+}
+
+uint64_t fn_forget(struct fusenode_buf *ht, uint64_t nodeid, uint64_t nlookup) {
+	pthread_mutex_lock(&ht->mutex);
+	struct fuseopen *this = fn_searchopen(ht, nodeid);
+	if (this != NULL) {
+		this->nforget += nlookup;
+		nlookup = 0;
+	}
+	pthread_mutex_unlock(&ht->mutex);
+	return nlookup;
+}
+
 struct fusenode_buf *fn_init(int maxlru) {
 	struct fusenode_buf *new = calloc(1, sizeof(struct fusenode_buf));
 	if (new) {
@@ -251,6 +335,7 @@ struct fusenode_buf *fn_init(int maxlru) {
 		for (int i = 0; i < FUSENODE_HT_SIZE; i++) {
 			INIT_LIST_HEAD(&new->path_ht[i]);
 			INIT_LIST_HEAD(&new->node_ht[i]);
+			INIT_LIST_HEAD(&new->open_ht[i]);
 		}
 		INIT_LIST_HEAD(&new->lru);
 		fn_add(new, "", &root);
@@ -261,6 +346,13 @@ struct fusenode_buf *fn_init(int maxlru) {
 void fn_fini(struct fusenode_buf *ht) {
 	while(!list_empty(&ht->lru))
 		_fn_delnode(list_first_entry(&ht->lru, struct fusenode, lrulink));
+	for (int i = 0; i < FUSENODE_HT_SIZE; i++) {
+		while(!list_empty(&ht->open_ht[i])) {
+			struct fuseopen *this = list_first_entry(&ht->open_ht[i], struct fuseopen, link);
+			list_del(&this->link);
+			free(this);
+		}
+	}
 	pthread_mutex_destroy(&(ht->mutex));
 	free(ht);
 }
