@@ -909,6 +909,11 @@ int vu_fuse_unlink(const char *pathname) {
 	staterr = fuse_lstat(fusemount, pathname, &statbuf, &nodeid, LSTAT_THIS);
 	if (staterr < 0)
 		return fuse_dirunlock(fusemount, dirid), -1;
+	/* the type is checked with the lock held: the file may have been
+	 * replaced after the check of umvu (e.g. fuse2fs would remove the
+	 * entry of a directory by FUSE_UNLINK, leaving it unconnected) */
+	if (S_ISDIR(statbuf.st_mode))
+		return fuse_dirunlock(fusemount, dirid), errno = EISDIR, -1;
 
 	int err = vu_devfuse_conversation(fusemount, FUSE_UNLINK, dirid,
 			IOV1(basename, strlen(basename) + 1),
@@ -949,6 +954,10 @@ int vu_fuse_rmdir(const char *pathname) {
 	staterr = fuse_lstat(fusemount, pathname, &statbuf, &nodeid, LSTAT_THIS);
 	if (staterr < 0)
 		return fuse_dirunlock(fusemount, dirid), -1;
+	/* the type is checked with the lock held: the file may have been
+	 * replaced after the check of umvu (see vu_fuse_unlink) */
+	if (!S_ISDIR(statbuf.st_mode))
+		return fuse_dirunlock(fusemount, dirid), errno = ENOTDIR, -1;
 
 	int err = vu_devfuse_conversation(fusemount, FUSE_RMDIR, dirid,
 			IOV1(basename, strlen(basename) + 1),
