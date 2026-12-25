@@ -195,6 +195,26 @@ static void fuse_invalidate_attr(struct fusemount_t *fusemount, uint64_t nodeid)
 	fn_updatenode(fusemount->fnbuf, nodeid, &attrout);
 }
 
+static void fuse_send_forget(struct fusemount_t *fusemount, uint64_t nodeid, uint64_t nlookup) {
+	struct fuse_forget_in forgetin = {
+		.nlookup = nlookup
+	};
+	vu_devfuse_conversation(fusemount, FUSE_FORGET, nodeid,
+			IOV1(&forgetin, sizeof(forgetin)),
+			IOV_NOREPLY, NULL);
+}
+
+static int fuse_send_release(struct fusemount_t *fusemount, int opcode, uint64_t nodeid,
+		uint64_t fh, int flags) {
+	struct fuse_release_in releasein = {
+		.fh = fh,
+		.flags = flags
+	};
+	return vu_devfuse_conversation(fusemount, opcode, nodeid,
+			IOV1(&releasein, sizeof(releasein)),
+			IOV0, NULL);
+}
+
 /* synthetic stat of the mount point (the daemon cannot be asked) */
 static int fuse_root_stat(struct fusemount_t *fusemount, struct vu_stat *buf, mode_t mode) {
 	memset(buf, 0, sizeof(*buf));
@@ -239,15 +259,8 @@ int vu_fuse_lstat(char *pathname, struct vu_stat *buf, int flags, int sfd, void 
 	 * (e.g. ENOENT: umvu's path resolution permits a new leaf) */
 	int saved_errno = errno;
 	uint64_t nodeid, nlookup;
-	while ((nodeid = fn_forgetlru(fusemount->fnbuf, &nlookup)) > 0) {
-		struct fuse_forget_in forgetin = {
-			.nlookup = nlookup
-		};
-
-		vu_devfuse_conversation(fusemount, FUSE_FORGET, nodeid,
-				IOV1(&forgetin, sizeof(forgetin)),
-				IOV_NOREPLY, NULL);
-	}
+	while ((nodeid = fn_forgetlru(fusemount->fnbuf, &nlookup)) > 0)
+		fuse_send_forget(fusemount, nodeid, nlookup);
 	errno = saved_errno;
 
 	return retval;
@@ -343,13 +356,7 @@ int vu_fuse_open(const char *pathname, int flags, mode_t mode, void **fdprivate)
 
 			if (err < 0) {
 				/* the daemon has opened the file: release it */
-				struct fuse_release_in releasein = {
-					.fh = openout.fh,
-					.flags = flags
-				};
-				vu_devfuse_conversation(fusemount, FUSE_RELEASE, nodeid,
-						IOV1(&releasein, sizeof(releasein)),
-						IOV0, NULL);
+				fuse_send_release(fusemount, FUSE_RELEASE, nodeid, openout.fh, flags);
 				return free(fusefile), errno = -err, -1;
 			}
 
@@ -386,14 +393,8 @@ int vu_fuse_close(int fd, void *fdprivate) {
 	int fuse_rel_reldir =
 		(S_ISDIR(fusefile->filemode)) ? FUSE_RELEASEDIR : FUSE_RELEASE;
 
-	struct fuse_release_in releasein = {
-		.fh = fusefile->fh,
-		.flags = fusefile->flags
-	};
-
-	int err = vu_devfuse_conversation(fusemount, fuse_rel_reldir, fusefile->nodeid,
-			IOV1(&releasein, sizeof(releasein)),
-			IOV0, NULL);
+	int err = fuse_send_release(fusemount, fuse_rel_reldir, fusefile->nodeid,
+			fusefile->fh, fusefile->flags);
 
 	/* the file is closed anyway: free fusefile also if FUSE_RELEASE failed
 	 * (e.g. ENOTCONN, the daemon has gone) */
@@ -796,15 +797,8 @@ int vu_fuse_unlink(const char *pathname) {
 		return errno = -err, -1;
 
 	uint64_t nlookup;
-	if (fn_delnode(fusemount->fnbuf, nodeid, &nlookup) > 0) {
-		struct fuse_forget_in forgetin = {
-			.nlookup = nlookup
-		};
-
-		vu_devfuse_conversation(fusemount, FUSE_FORGET, nodeid,
-				IOV1(&forgetin, sizeof(forgetin)),
-				IOV_NOREPLY, NULL);
-	}
+	if (fn_delnode(fusemount->fnbuf, nodeid, &nlookup) > 0)
+		fuse_send_forget(fusemount, nodeid, nlookup);
 	return 0;
 }
 
@@ -841,15 +835,8 @@ int vu_fuse_rmdir(const char *pathname) {
 		return errno = -err, -1;
 
 	uint64_t nlookup;
-	if (fn_delnode(fusemount->fnbuf, nodeid, &nlookup) > 0) {
-		struct fuse_forget_in forgetin = {
-			.nlookup = nlookup
-		};
-
-		vu_devfuse_conversation(fusemount, FUSE_FORGET, nodeid,
-				IOV1(&forgetin, sizeof(forgetin)),
-				IOV_NOREPLY, NULL);
-	}
+	if (fn_delnode(fusemount->fnbuf, nodeid, &nlookup) > 0)
+		fuse_send_forget(fusemount, nodeid, nlookup);
 	return 0;
 }
 
@@ -1144,23 +1131,11 @@ int vu_fuse_rename(const char *oldpath, const char *newpath, int flags) {
 		return errno = -err, -1;
 
 	uint64_t nlookup;
-	if (fn_delnode(fusemount->fnbuf, nodeid, &nlookup) > 0) {
-		struct fuse_forget_in forgetin = {
-			.nlookup = nlookup
-		};
-		vu_devfuse_conversation(fusemount, FUSE_FORGET, nodeid,
-				IOV1(&forgetin, sizeof(forgetin)),
-				IOV_NOREPLY, NULL);
-	}
+	if (fn_delnode(fusemount->fnbuf, nodeid, &nlookup) > 0)
+		fuse_send_forget(fusemount, nodeid, nlookup);
 	if (newnodeid != 0 &&
-			fn_delnode(fusemount->fnbuf, newnodeid, &nlookup) > 0) {
-		struct fuse_forget_in forgetin = {
-			.nlookup = nlookup
-		};
-		vu_devfuse_conversation(fusemount, FUSE_FORGET, newnodeid,
-				IOV1(&forgetin, sizeof(forgetin)),
-				IOV_NOREPLY, NULL);
-	}
+			fn_delnode(fusemount->fnbuf, newnodeid, &nlookup) > 0)
+		fuse_send_forget(fusemount, newnodeid, nlookup);
 	return 0;
 }
 
