@@ -1250,8 +1250,11 @@ int vu_fuse_rename(const char *oldpath, const char *newpath, int flags) {
 		return 0;
 	}
 
+	/* as in Linux: FUSE_RENAME2 only if there are flags; EINVAL if the
+	 * daemon does not support them (and the caller, e.g. mv, can use rename
+	 * without flags) */
 	int err;
-	if (fusemount->initdata.minor < 23) {
+	if (flags == 0) {
 		struct fuse_rename_in renamein = {
 			.newdir = newdirid
 		};
@@ -1260,7 +1263,9 @@ int vu_fuse_rename(const char *oldpath, const char *newpath, int flags) {
 					oldbasename, strlen(oldbasename) + 1,
 					newbasename, strlen(newbasename) + 1),
 				IOV0, NULL);
-	} else {
+	} else if (fusemount->initdata.minor < 23)
+		err = -EINVAL;
+	else {
 		struct fuse_rename2_in renamein = {
 			.newdir = newdirid,
 			.flags = flags
@@ -1270,6 +1275,8 @@ int vu_fuse_rename(const char *oldpath, const char *newpath, int flags) {
 					oldbasename, strlen(oldbasename) + 1,
 					newbasename, strlen(newbasename) + 1),
 				IOV0, NULL);
+		if (err == -ENOSYS)
+			err = -EINVAL;
 	}
 
 	if (err == 0) {
