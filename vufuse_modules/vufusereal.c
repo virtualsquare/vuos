@@ -36,6 +36,7 @@
 #include <sys/xattr.h>
 #include <fcntl.h>
 #include <sys/statvfs.h>
+#include <sys/syscall.h>
 #include <dirent.h>
 #include <limits.h>
 
@@ -312,7 +313,7 @@ int op_rename(const char *source, const char *dest,  unsigned int flags){
 	char *sourcepath = cntx->private_data;
 	GETPATH(sourcepath, source);
 	GETPATH(sourcepath, dest);
-	int rv = rename(source,dest);
+	int rv = syscall(__NR_renameat2, AT_FDCWD, source, AT_FDCWD, dest, flags);
 
 	RETURN(rv);
 }

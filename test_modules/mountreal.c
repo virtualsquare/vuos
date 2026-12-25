@@ -128,7 +128,8 @@ int vu_mountreal_link(const char *target, const char *linkpath) {
 int vu_mountreal_rename(const char *target, const char *linkpath, int flags) {
 	char pathbuf[PATH_MAX];
 	char pathbuf2[PATH_MAX];
-	return rename(unwrap(target, pathbuf, PATH_MAX), unwrap(linkpath, pathbuf2, PATH_MAX));
+	return syscall(__NR_renameat2, AT_FDCWD, unwrap(target, pathbuf, PATH_MAX),
+			AT_FDCWD, unwrap(linkpath, pathbuf2, PATH_MAX), flags);
 }
 
 int vu_mountreal_truncate(const char *path, off_t length, int fd, void *fdprivate) {

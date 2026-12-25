@@ -62,6 +62,11 @@ VU_PROTOTYPES(unrealprw)
 		.flags = VU_USE_PRW
 	};
 
+/* rename(3) has no flags */
+int vu_unrealprw_rename(const char *oldpath, const char *newpath, int flags) {
+	return syscall(__NR_renameat2, AT_FDCWD, oldpath, AT_FDCWD, newpath, flags);
+}
+
 int vu_unrealprw_getdents64(unsigned int fd, struct dirent64 *dirp, unsigned int count, void *private) {
 	return syscall(__NR_getdents64, fd, dirp, count);
 }
@@ -98,7 +103,6 @@ void *vu_unrealprw_init(void) {
 	vu_syscall_handler(s, utimensat) = utimensat;
 	vu_syscall_handler(s, symlink) = symlink;
 	vu_syscall_handler(s, link) = link;
-	vu_syscall_handler(s, rename) = rename;
 	vu_syscall_handler(s, truncate) = truncate;
 	vu_syscall_handler(s, statfs) = statfs;
 	vu_syscall_handler(s, lgetxattr) = lgetxattr;
