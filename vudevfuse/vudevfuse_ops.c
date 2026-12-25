@@ -113,11 +113,16 @@ static const char *fuse_basename(const char *path) {
 
 static void fuse_unpin(struct fusemount_t *fusemount, uint64_t nodeid);
 
+/* pin: pin the node of path (the caller must unpin it).
+ * In any case the node is pinned while GETATTR uses its nodeid
+ * (see fusenode.h): the daemon must not have forgotten it. */
 static int fuse_getstat(struct fusemount_t *fusemount,  char *path,
 		int dirlen, struct fuse_attr *attr, uint64_t dirid, uint64_t *nodeid, int pin) {
 	char *name = path + dirlen + 1;
+	/* a cache hit with expired attributes needs GETATTR */
+	int getpin = pin || attr != NULL;
 	//printf("path |%s| dir |%.*s| name |%s| %p\n", path, dirlen, path, name, nodeid);
-	*nodeid = pin ? fn_get_pin(fusemount->fnbuf, path, attr) : fn_get(fusemount->fnbuf, path, attr);
+	*nodeid = getpin ? fn_get_pin(fusemount->fnbuf, path, attr) : fn_get(fusemount->fnbuf, path, attr);
 	if (*nodeid == 0) {
 		struct fuse_entry_out entryout;
 		int err = vu_devfuse_conversation(fusemount, FUSE_LOOKUP, dirid,
@@ -132,24 +137,31 @@ static int fuse_getstat(struct fusemount_t *fusemount,  char *path,
 			return errno = ENOMEM, -1;
 		if (attr)
 			*attr = entryout.attr;
-	} else if (attr != NULL && attr->mode == 0) {
+		return 0;
+	}
+	if (attr != NULL && attr->mode == 0) {
 		struct fuse_getattr_in attrin = { 0 };
 		struct fuse_attr_out attrout;
 		int err = vu_devfuse_conversation(fusemount, FUSE_GETATTR, *nodeid,
 				IOV1(&attrin, sizeof(attrin)),
 				IOV1(&attrout, sizeof(attrout)), NULL);
 		if (err < 0) {
-			if (pin)
-				fuse_unpin(fusemount, *nodeid);
+			fuse_unpin(fusemount, *nodeid);
 			return errno = -err, -1;
 		}
 		fn_updatenode(fusemount->fnbuf, *nodeid, &attrout);
 		*attr = attrout.attr;
 	}
+	if (getpin && !pin)
+		fuse_unpin(fusemount, *nodeid);
 	return 0;
 }
 
-/* pin: pin the node of path (not the nodes of its directories) */
+/* pin: pin the node of path.
+ * As in the path walk of Linux, the node of each directory is pinned
+ * (see fusenode.h) from its lookup to the reply to the lookup of the next
+ * component: the lookup request uses its nodeid, the daemon must not
+ * have forgotten it (e.g. by a concurrent rmdir, or cache eviction). */
 static int fuse_recstat(struct fusemount_t *fusemount, char *path,
 		struct fuse_attr *attr, uint64_t *nodeid, int pin) {
 	char *slash = strrchr(path, '/');
@@ -157,10 +169,12 @@ static int fuse_recstat(struct fusemount_t *fusemount, char *path,
 	if (slash) {
 		uint64_t dirid;
 		*slash = 0;
-		if (fuse_recstat(fusemount, path, NULL, &dirid, 0) < 0)
+		if (fuse_recstat(fusemount, path, NULL, &dirid, 1) < 0)
 			return -1;
 		*slash = '/';
-		return fuse_getstat(fusemount, path, slash - path, attr, dirid, nodeid, pin);
+		int retval = fuse_getstat(fusemount, path, slash - path, attr, dirid, nodeid, pin);
+		fuse_unpin(fusemount, dirid);
+		return retval;
 	} else
 		return fuse_getstat(fusemount, path, 0, attr, FUSE_ROOT_ID, nodeid, pin);
 }
@@ -223,11 +237,15 @@ static void fuse_forget(struct fusemount_t *fusemount, uint64_t nodeid, uint64_t
 		fuse_send_forget(fusemount, nodeid, nlookup);
 }
 
-/* the end of a pin: the deferred FUSE_FORGET, if any */
+/* the end of a pin: the deferred FUSE_FORGET, if any.
+ * errno is preserved (fuse_unpin is also used in error paths) */
 static void fuse_unpin(struct fusemount_t *fusemount, uint64_t nodeid) {
 	uint64_t nlookup = fn_unpin(fusemount->fnbuf, nodeid);
-	if (nlookup > 0)
+	if (nlookup > 0) {
+		int saved_errno = errno;
 		fuse_send_forget(fusemount, nodeid, nlookup);
+		errno = saved_errno;
+	}
 }
 
 static int fuse_send_release(struct fusemount_t *fusemount, int opcode, uint64_t nodeid,
