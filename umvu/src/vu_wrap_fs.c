@@ -776,6 +776,12 @@ void wi_symlink(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	}
 }
 
+/* path is a descendant of dir (both canonicalized) */
+static int is_descendant(const char *path, const char *dir) {
+	size_t len = strlen(dir);
+	return strncmp(path, dir, len) == 0 && path[len] == '/';
+}
+
 /*  rename, renameat, renameat2 */
 void wi_rename(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	if (ht) {
@@ -835,6 +841,19 @@ void wi_rename(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		if ((flags & RENAME_EXCHANGE) && sd->extra->statbuf.st_mode == 0) {
 			xfree(oldpath);
 			sd->ret_value = -ENOENT;
+			return;
+		}
+		/* a directory cannot be moved into its own subtree, nor can a
+		 * file replace a directory containing it (daemons rely on it:
+		 * e.g. libfuse waits forever for the locks of these paths) */
+		if (is_descendant(sd->extra->path, oldpath)) {
+			xfree(oldpath);
+			sd->ret_value = -EINVAL;
+			return;
+		}
+		if (is_descendant(oldpath, sd->extra->path)) {
+			xfree(oldpath);
+			sd->ret_value = (flags & RENAME_EXCHANGE) ? -EINVAL : -ENOTEMPTY;
 			return;
 		}
 		ret_value = service_syscall(ht, __VU_rename)(vuht_path2mpath(ht, oldpath), sd->extra->mpath, flags);
