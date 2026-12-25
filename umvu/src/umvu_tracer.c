@@ -161,6 +161,18 @@ static void nproc_update(int i) {
 	pthread_mutex_unlock(&nproc_mutex);
 }
 
+/* A ptrace request has failed: usually ESRCH, the tracee has been killed
+ * (e.g. all the threads of a process are killed when one of them aborts,
+ * and a thread may disappear while its tracer is handling it).
+ * The tracer thread terminates as if its tracee had exited: otherwise the
+ * resources of the tracee (e.g. its file table: the files of a process are
+ * closed when all its threads have terminated) would never be released. */
+void umvu_tracer_abort(void) {
+	vu_inheritance_call(INH_TERMINATE, NULL, NULL);
+	nproc_update(-1);
+	pthread_exit(NULL);
+}
+
 /* The hypervisor waits for the termination of oll the threads to exit */
 static void wait4termination(void) {
 	pthread_mutex_lock(&nproc_mutex);

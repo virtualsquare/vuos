@@ -10,14 +10,18 @@
 
 /* helpers for ptrace:
 	 P_* produce an error messsage if ptrace fails, and terminates the thread
+	     (umvu_tracer_abort)
 	 P_*_NODIE produce an error messsage if ptrace fails (and continue) */
+
+/* terminate the tracer thread as if its tracee had exited (umvu_tracer.c) */
+__attribute__((noreturn)) void umvu_tracer_abort(void);
 
 #define PTRACE(action, tracee_tid, addr, data)                                 \
 	if (r_ptrace(action, tracee_tid, addr, data) == -1) {                      \
 		char errmsg[80];                                                       \
 		snprintf(errmsg, 80, "%s line %d, ptrace", __FILE__, __LINE__);        \
 		perror(errmsg);                                                        \
-		pthread_exit(NULL);                                                    \
+		umvu_tracer_abort();                                                   \
 	}
 
 #define PTRACE_NODIE(action, tracee_tid, addr, data)                           \
