@@ -24,8 +24,9 @@ uint64_t fn_delnode(struct fusenode_buf *ht,
 uint64_t fn_forgetlru(struct fusenode_buf *ht, uint64_t *nlookup);
 
 /* Pinned nodes.
- * As in Linux, the node of an open file must remain known to the daemon
- * from the lookup that finds it to its last release, even if meanwhile
+ * As in Linux, a node must remain known to the daemon while its nodeid is
+ * in use: from the lookup that finds it to the reply to the request that
+ * uses it (to the last release for an open file), even if meanwhile
  * the file is unlinked or renamed, or its entry is evicted from the cache:
  * otherwise the daemon could forget the node (libfuse aborts with "node
  * not found" at the next request) or reuse its nodeid for another file.

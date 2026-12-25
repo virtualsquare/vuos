@@ -416,7 +416,7 @@ int vu_fuse_open(const char *pathname, int flags, mode_t mode, void **fdprivate)
 
 	if (staterr < 0 && errno == ENOENT && (flags & O_CREAT)) {
 		uint64_t dirid;
-		if (fuse_lstat(fusemount, pathname, &statbuf, &dirid, LSTAT_PARENT) < 0)
+		if (fuse_lstat(fusemount, pathname, &statbuf, &dirid, LSTAT_PARENT | LSTAT_PIN) < 0)
 			return free(fusefile), -1;
 
 		fuse_dirlock(fusemount, dirid);
@@ -428,6 +428,7 @@ int vu_fuse_open(const char *pathname, int flags, mode_t mode, void **fdprivate)
 			created = (staterr == 0);
 		}
 		fuse_dirunlock(fusemount, dirid);
+		fuse_unpin(fusemount, dirid);
 	}
 
 	if (staterr < 0)
@@ -661,7 +662,7 @@ ssize_t vu_fuse_readlink(char *path, char *buf, size_t bufsiz) {
 	struct vu_stat statbuf;
 	uint64_t nodeid;
 
-	int staterr = fuse_lstat(fusemount, path, &statbuf, &nodeid, LSTAT_THIS);
+	int staterr = fuse_lstat(fusemount, path, &statbuf, &nodeid, LSTAT_THIS | LSTAT_PIN);
 	if (staterr < 0)
 		return -1;
 	// check if symlink
@@ -670,6 +671,7 @@ ssize_t vu_fuse_readlink(char *path, char *buf, size_t bufsiz) {
 	int err = vu_devfuse_conversation(fusemount, FUSE_READLINK, nodeid,
 			IOV0,
 			IOV1(buf, bufsiz), &retsize);
+	fuse_unpin(fusemount, nodeid);
 
 	if (err < 0)
 		return errno = -err, -1;
@@ -712,7 +714,7 @@ int vu_fuse_access(char *path, int mode, int flags) {
 	struct fusemount_t *fusemount = vuht_get_private_data(ht);
 	struct vu_stat statbuf;
 	uint64_t nodeid;
-	int staterr = fuse_lstat(fusemount, path, &statbuf, &nodeid, LSTAT_THIS);
+	int staterr = fuse_lstat(fusemount, path, &statbuf, &nodeid, LSTAT_THIS | LSTAT_PIN);
 	if (staterr < 0)
 		return -1;
 
@@ -722,6 +724,7 @@ int vu_fuse_access(char *path, int mode, int flags) {
 	int err = vu_devfuse_conversation(fusemount, FUSE_ACCESS, nodeid,
 			IOV1(&accessin, sizeof(accessin)),
 			IOV0, NULL);
+	fuse_unpin(fusemount, nodeid);
 	if (err < 0)
 		return errno = -err, -1;
 	return 0;
@@ -826,14 +829,14 @@ int vu_fuse_mkdir(const char *pathname, mode_t mode) {
 
 	struct vu_stat statbuf;
 
-	uint64_t dirid;
-	int staterr = fuse_lstat(fusemount, pathname, &statbuf, &dirid, LSTAT_PARENT);
-	if (staterr < 0)
-		return -1;
-
 	const char *basename = fuse_basename(pathname);
 	if (basename == NULL)
 		return errno = EINVAL, -1;
+
+	uint64_t dirid;
+	int staterr = fuse_lstat(fusemount, pathname, &statbuf, &dirid, LSTAT_PARENT | LSTAT_PIN);
+	if (staterr < 0)
+		return -1;
 
 	struct fuse_mkdir_in mkdirin = {
 		.mode = mode,
@@ -843,7 +846,7 @@ int vu_fuse_mkdir(const char *pathname, mode_t mode) {
 
 	fuse_dirlock(fusemount, dirid);
 	if (fuse_newname(fusemount, pathname) < 0)
-		return fuse_dirunlock(fusemount, dirid), -1;
+		return fuse_dirunlock(fusemount, dirid), fuse_unpin(fusemount, dirid), -1;
 
 	int err = vu_devfuse_conversation(fusemount, FUSE_MKDIR, dirid,
 			IOV2(&mkdirin, sizeof(mkdirin), basename, strlen(basename) + 1),
@@ -852,6 +855,7 @@ int vu_fuse_mkdir(const char *pathname, mode_t mode) {
 	if (err == 0)
 		fn_add(fusemount->fnbuf, pathname, &entryout);
 	fuse_dirunlock(fusemount, dirid);
+	fuse_unpin(fusemount, dirid);
 
 	if (err < 0)
 		return errno = -err, -1;
@@ -869,14 +873,14 @@ int vu_fuse_mknod(const char *pathname, mode_t mode, dev_t dev) {
 		return errno = EROFS, -1;
 	struct vu_stat statbuf;
 
-	uint64_t dirid;
-	int staterr = fuse_lstat(fusemount, pathname, &statbuf, &dirid, LSTAT_PARENT);
-	if (staterr < 0)
-		return -1;
-
 	const char *basename = fuse_basename(pathname);
 	if (basename == NULL)
 		return errno = EINVAL, -1;
+
+	uint64_t dirid;
+	int staterr = fuse_lstat(fusemount, pathname, &statbuf, &dirid, LSTAT_PARENT | LSTAT_PIN);
+	if (staterr < 0)
+		return -1;
 
 	struct fuse_mknod_in mknodin = {
 		.mode = mode,
@@ -887,7 +891,7 @@ int vu_fuse_mknod(const char *pathname, mode_t mode, dev_t dev) {
 
 	fuse_dirlock(fusemount, dirid);
 	if (fuse_newname(fusemount, pathname) < 0)
-		return fuse_dirunlock(fusemount, dirid), -1;
+		return fuse_dirunlock(fusemount, dirid), fuse_unpin(fusemount, dirid), -1;
 
 	int err = vu_devfuse_conversation(fusemount, FUSE_MKNOD, dirid,
 			IOV2(&mknodin, sizeof(mknodin), basename, strlen(basename) + 1),
@@ -896,6 +900,7 @@ int vu_fuse_mknod(const char *pathname, mode_t mode, dev_t dev) {
 	if (err == 0)
 		fn_add(fusemount->fnbuf, pathname, &entryout);
 	fuse_dirunlock(fusemount, dirid);
+	fuse_unpin(fusemount, dirid);
 
 	if (err < 0)
 		return errno = -err, -1;
@@ -913,34 +918,37 @@ int vu_fuse_unlink(const char *pathname) {
 		return errno = EROFS, -1;
 	struct vu_stat statbuf;
 
-	uint64_t dirid;
-	int staterr = fuse_lstat(fusemount, pathname, &statbuf, &dirid, LSTAT_PARENT);
-	if (staterr < 0)
-		return -1;
-
 	const char *basename = fuse_basename(pathname);
 	if (basename == NULL)
 		return errno = EINVAL, -1;
 
+	uint64_t dirid;
+	int staterr = fuse_lstat(fusemount, pathname, &statbuf, &dirid, LSTAT_PARENT | LSTAT_PIN);
+	if (staterr < 0)
+		return -1;
+
 	fuse_dirlock(fusemount, dirid);
 	uint64_t nodeid;
-	staterr = fuse_lstat(fusemount, pathname, &statbuf, &nodeid, LSTAT_THIS);
+	staterr = fuse_lstat(fusemount, pathname, &statbuf, &nodeid, LSTAT_THIS | LSTAT_PIN);
 	if (staterr < 0)
-		return fuse_dirunlock(fusemount, dirid), -1;
+		return fuse_dirunlock(fusemount, dirid), fuse_unpin(fusemount, dirid), -1;
 	/* the type is checked with the lock held: the file may have been
 	 * replaced after the check of umvu (e.g. fuse2fs would remove the
 	 * entry of a directory by FUSE_UNLINK, leaving it unconnected) */
+	int err;
 	if (S_ISDIR(statbuf.st_mode))
-		return fuse_dirunlock(fusemount, dirid), errno = EISDIR, -1;
-
-	int err = vu_devfuse_conversation(fusemount, FUSE_UNLINK, dirid,
-			IOV1(basename, strlen(basename) + 1),
-			IOV0, NULL);
+		err = -EISDIR;
+	else
+		err = vu_devfuse_conversation(fusemount, FUSE_UNLINK, dirid,
+				IOV1(basename, strlen(basename) + 1),
+				IOV0, NULL);
 
 	uint64_t nlookup;
 	if (err == 0 && fn_delnode(fusemount->fnbuf, nodeid, &nlookup) > 0)
 		fuse_forget(fusemount, nodeid, nlookup);
 	fuse_dirunlock(fusemount, dirid);
+	fuse_unpin(fusemount, nodeid);
+	fuse_unpin(fusemount, dirid);
 
 	if (err < 0)
 		return errno = -err, -1;
@@ -958,33 +966,36 @@ int vu_fuse_rmdir(const char *pathname) {
 		return errno = EROFS, -1;
 	struct vu_stat statbuf;
 
-	uint64_t dirid;
-	int staterr = fuse_lstat(fusemount, pathname, &statbuf, &dirid, LSTAT_PARENT);
-	if (staterr < 0)
-		return -1;
-
 	const char *basename = fuse_basename(pathname);
 	if (basename == NULL)
 		return errno = EINVAL, -1;
 
+	uint64_t dirid;
+	int staterr = fuse_lstat(fusemount, pathname, &statbuf, &dirid, LSTAT_PARENT | LSTAT_PIN);
+	if (staterr < 0)
+		return -1;
+
 	fuse_dirlock(fusemount, dirid);
 	uint64_t nodeid;
-	staterr = fuse_lstat(fusemount, pathname, &statbuf, &nodeid, LSTAT_THIS);
+	staterr = fuse_lstat(fusemount, pathname, &statbuf, &nodeid, LSTAT_THIS | LSTAT_PIN);
 	if (staterr < 0)
-		return fuse_dirunlock(fusemount, dirid), -1;
+		return fuse_dirunlock(fusemount, dirid), fuse_unpin(fusemount, dirid), -1;
 	/* the type is checked with the lock held: the file may have been
 	 * replaced after the check of umvu (see vu_fuse_unlink) */
+	int err;
 	if (!S_ISDIR(statbuf.st_mode))
-		return fuse_dirunlock(fusemount, dirid), errno = ENOTDIR, -1;
-
-	int err = vu_devfuse_conversation(fusemount, FUSE_RMDIR, dirid,
-			IOV1(basename, strlen(basename) + 1),
-			IOV0, NULL);
+		err = -ENOTDIR;
+	else
+		err = vu_devfuse_conversation(fusemount, FUSE_RMDIR, dirid,
+				IOV1(basename, strlen(basename) + 1),
+				IOV0, NULL);
 
 	uint64_t nlookup;
 	if (err == 0 && fn_delnode(fusemount->fnbuf, nodeid, &nlookup) > 0)
 		fuse_forget(fusemount, nodeid, nlookup);
 	fuse_dirunlock(fusemount, dirid);
+	fuse_unpin(fusemount, nodeid);
+	fuse_unpin(fusemount, dirid);
 
 	if (err < 0)
 		return errno = -err, -1;
@@ -1005,7 +1016,7 @@ int vu_fuse_chmod(const char *pathname, mode_t mode, int fd, void *fdprivate) {
 	struct vu_stat statbuf;
 
 	uint64_t nodeid;
-	int staterr = fuse_lstat(fusemount, pathname, &statbuf, &nodeid, LSTAT_THIS);
+	int staterr = fuse_lstat(fusemount, pathname, &statbuf, &nodeid, LSTAT_THIS | LSTAT_PIN);
 	if (staterr < 0)
 		return -1;
 
@@ -1019,10 +1030,12 @@ int vu_fuse_chmod(const char *pathname, mode_t mode, int fd, void *fdprivate) {
 			IOV1(&setattrin, sizeof(setattrin)),
 			IOV1(&attrout, sizeof(attrout)), NULL);
 
+	if (err == 0)
+		fn_updatenode(fusemount->fnbuf, nodeid, &attrout);
+	fuse_unpin(fusemount, nodeid);
+
 	if (err < 0)
 		return errno = -err, -1;
-
-	fn_updatenode(fusemount->fnbuf, nodeid, &attrout);
 	return 0;
 }
 
@@ -1040,7 +1053,7 @@ int vu_fuse_lchown(const char *pathname, uid_t owner, gid_t group, int fd, void 
 	struct vu_stat statbuf;
 
 	uint64_t nodeid;
-	int staterr = fuse_lstat(fusemount, pathname, &statbuf, &nodeid, LSTAT_THIS);
+	int staterr = fuse_lstat(fusemount, pathname, &statbuf, &nodeid, LSTAT_THIS | LSTAT_PIN);
 	if (staterr < 0)
 		return -1;
 
@@ -1057,10 +1070,12 @@ int vu_fuse_lchown(const char *pathname, uid_t owner, gid_t group, int fd, void 
 			IOV1(&setattrin, sizeof(setattrin)),
 			IOV1(&attrout, sizeof(attrout)), NULL);
 
+	if (err == 0)
+		fn_updatenode(fusemount->fnbuf, nodeid, &attrout);
+	fuse_unpin(fusemount, nodeid);
+
 	if (err < 0)
 		return errno = -err, -1;
-
-	fn_updatenode(fusemount->fnbuf, nodeid, &attrout);
 	return 0;
 }
 
@@ -1081,7 +1096,7 @@ int vu_fuse_utimensat(int dirfd, const char *pathname, \
 	struct vu_stat statbuf;
 
 	uint64_t nodeid;
-	int staterr = fuse_lstat(fusemount, pathname, &statbuf, &nodeid, LSTAT_THIS);
+	int staterr = fuse_lstat(fusemount, pathname, &statbuf, &nodeid, LSTAT_THIS | LSTAT_PIN);
 	if (staterr < 0)
 		return -1;
 
@@ -1099,10 +1114,12 @@ int vu_fuse_utimensat(int dirfd, const char *pathname, \
 			IOV1(&setattrin, sizeof(setattrin)),
 			IOV1(&attrout, sizeof(attrout)), NULL);
 
+	if (err == 0)
+		fn_updatenode(fusemount->fnbuf, nodeid, &attrout);
+	fuse_unpin(fusemount, nodeid);
+
 	if (err < 0)
 		return errno = -err, -1;
-
-	fn_updatenode(fusemount->fnbuf, nodeid, &attrout);
 	return 0;
 }
 
@@ -1120,7 +1137,7 @@ int vu_fuse_truncate(const char *pathname, off_t length, int fd, void *fdprivate
 	struct vu_stat statbuf;
 
 	uint64_t nodeid;
-	int staterr = fuse_lstat(fusemount, pathname, &statbuf, &nodeid, LSTAT_THIS);
+	int staterr = fuse_lstat(fusemount, pathname, &statbuf, &nodeid, LSTAT_THIS | LSTAT_PIN);
 	if (staterr < 0)
 		return -1;
 
@@ -1135,10 +1152,12 @@ int vu_fuse_truncate(const char *pathname, off_t length, int fd, void *fdprivate
 			IOV1(&setattrin, sizeof(setattrin)),
 			IOV1(&attrout, sizeof(attrout)), NULL);
 
+	if (err == 0)
+		fn_updatenode(fusemount->fnbuf, nodeid, &attrout);
+	fuse_unpin(fusemount, nodeid);
+
 	if (err < 0)
 		return errno = -err, -1;
-
-	fn_updatenode(fusemount->fnbuf, nodeid, &attrout);
 	return 0;
 }
 
@@ -1153,20 +1172,20 @@ int vu_fuse_symlink(const char *target, const char *linkpath) {
 		return errno = EROFS, -1;
 	struct vu_stat statbuf;
 
-	uint64_t dirid;
-	int staterr = fuse_lstat(fusemount, linkpath, &statbuf, &dirid, LSTAT_PARENT);
-	if (staterr < 0)
-		return -1;
-
 	const char *basename = fuse_basename(linkpath);
 	if (basename == NULL)
 		return errno = EINVAL, -1;
+
+	uint64_t dirid;
+	int staterr = fuse_lstat(fusemount, linkpath, &statbuf, &dirid, LSTAT_PARENT | LSTAT_PIN);
+	if (staterr < 0)
+		return -1;
 
 	struct fuse_entry_out entryout;
 
 	fuse_dirlock(fusemount, dirid);
 	if (fuse_newname(fusemount, linkpath) < 0)
-		return fuse_dirunlock(fusemount, dirid), -1;
+		return fuse_dirunlock(fusemount, dirid), fuse_unpin(fusemount, dirid), -1;
 
 	int err = vu_devfuse_conversation(fusemount, FUSE_SYMLINK, dirid,
 			IOV2(basename, strlen(basename) + 1, target, strlen(target) + 1),
@@ -1175,6 +1194,7 @@ int vu_fuse_symlink(const char *target, const char *linkpath) {
 	if (err == 0)
 		fn_add(fusemount->fnbuf, linkpath, &entryout);
 	fuse_dirunlock(fusemount, dirid);
+	fuse_unpin(fusemount, dirid);
 
 	if (err < 0)
 		return errno = -err, -1;
@@ -1191,19 +1211,19 @@ int vu_fuse_link(const char *oldpath, const char *newpath) {
 		return errno = EROFS, -1;
 	struct vu_stat statbuf;
 
+	const char *basename = fuse_basename(newpath);
+	if (basename == NULL)
+		return errno = EINVAL, -1;
+
 	uint64_t nodeid;
-	int staterr = fuse_lstat(fusemount, oldpath, &statbuf, &nodeid, LSTAT_THIS);
+	int staterr = fuse_lstat(fusemount, oldpath, &statbuf, &nodeid, LSTAT_THIS | LSTAT_PIN);
 	if (staterr < 0)
 		return -1;
 
 	uint64_t dirid;
-	staterr = fuse_lstat(fusemount, newpath, &statbuf, &dirid, LSTAT_PARENT);
+	staterr = fuse_lstat(fusemount, newpath, &statbuf, &dirid, LSTAT_PARENT | LSTAT_PIN);
 	if (staterr < 0)
-		return -1;
-
-	const char *basename = fuse_basename(newpath);
-	if (basename == NULL)
-		return errno = EINVAL, -1;
+		return fuse_unpin(fusemount, nodeid), -1;
 
 	struct fuse_link_in linkin = {
 		.oldnodeid = nodeid
@@ -1212,7 +1232,8 @@ int vu_fuse_link(const char *oldpath, const char *newpath) {
 
 	fuse_dirlock(fusemount, dirid);
 	if (fuse_newname(fusemount, newpath) < 0)
-		return fuse_dirunlock(fusemount, dirid), -1;
+		return fuse_dirunlock(fusemount, dirid),
+				fuse_unpin(fusemount, dirid), fuse_unpin(fusemount, nodeid), -1;
 
 	int err = vu_devfuse_conversation(fusemount, FUSE_LINK, dirid,
 			IOV2(&linkin, sizeof(linkin), basename, strlen(basename) + 1),
@@ -1221,6 +1242,8 @@ int vu_fuse_link(const char *oldpath, const char *newpath) {
 	if (err == 0)
 		fn_add(fusemount->fnbuf, newpath, &entryout);
 	fuse_dirunlock(fusemount, dirid);
+	fuse_unpin(fusemount, dirid);
+	fuse_unpin(fusemount, nodeid);
 
 	if (err < 0)
 		return errno = -err, -1;
@@ -1238,16 +1261,6 @@ int vu_fuse_rename(const char *oldpath, const char *newpath, int flags) {
 		return errno = EROFS, -1;
 	struct vu_stat statbuf;
 
-	uint64_t olddirid;
-	int staterr = fuse_lstat(fusemount, oldpath, &statbuf, &olddirid, LSTAT_PARENT);
-	if (staterr < 0)
-		return -1;
-
-	uint64_t newdirid;
-	staterr = fuse_lstat(fusemount, newpath, &statbuf, &newdirid, LSTAT_PARENT);
-	if (staterr < 0)
-		return -1;
-
 	const char *oldbasename = fuse_basename(oldpath);
 	if (oldbasename == NULL)
 		return errno = EINVAL, -1;
@@ -1256,32 +1269,41 @@ int vu_fuse_rename(const char *oldpath, const char *newpath, int flags) {
 	if (newbasename == NULL)
 		return errno = EINVAL, -1;
 
+	uint64_t olddirid;
+	int staterr = fuse_lstat(fusemount, oldpath, &statbuf, &olddirid, LSTAT_PARENT | LSTAT_PIN);
+	if (staterr < 0)
+		return -1;
+
+	uint64_t newdirid;
+	staterr = fuse_lstat(fusemount, newpath, &statbuf, &newdirid, LSTAT_PARENT | LSTAT_PIN);
+	if (staterr < 0)
+		return fuse_unpin(fusemount, olddirid), -1;
+
 	fuse_dirlock2(fusemount, olddirid, newdirid);
 	uint64_t nodeid;
-	staterr = fuse_lstat(fusemount, oldpath, &statbuf, &nodeid, LSTAT_THIS);
-	if (staterr < 0)
-		return fuse_dirunlock2(fusemount, olddirid, newdirid), -1;
+	staterr = fuse_lstat(fusemount, oldpath, &statbuf, &nodeid, LSTAT_THIS | LSTAT_PIN);
+	if (staterr < 0) {
+		fuse_dirunlock2(fusemount, olddirid, newdirid);
+		fuse_unpin(fusemount, newdirid);
+		fuse_unpin(fusemount, olddirid);
+		return -1;
+	}
 
 	/* the node of newpath (if any) has been replaced (or moved to oldpath
 	 * by RENAME_EXCHANGE): the cached newpath -> node mapping must be dropped */
 	uint64_t newnodeid = 0;
-	if (fuse_lstat(fusemount, newpath, &statbuf, &newnodeid, LSTAT_THIS) < 0)
+	int err;
+	if (fuse_lstat(fusemount, newpath, &statbuf, &newnodeid, LSTAT_THIS | LSTAT_PIN) < 0)
 		newnodeid = 0;
-	else if (newnodeid == nodeid) {
+	if (newnodeid == nodeid) {
 		/* oldpath and newpath are the same file: as in Linux, rename does
 		 * nothing, daemons rely on it (e.g. a rename from a path to itself
 		 * waits forever for the lock of its node in libfuse). */
-		fuse_dirunlock2(fusemount, olddirid, newdirid);
-		if (flags & RENAME_NOREPLACE)
-			return errno = EEXIST, -1;
-		return 0;
-	}
-
-	/* as in Linux: FUSE_RENAME2 only if there are flags; EINVAL if the
-	 * daemon does not support them (and the caller, e.g. mv, can use rename
-	 * without flags) */
-	int err;
-	if (flags == 0) {
+		err = (flags & RENAME_NOREPLACE) ? -EEXIST : 0;
+	} else if (flags == 0) {
+		/* as in Linux: FUSE_RENAME2 only if there are flags; EINVAL if the
+		 * daemon does not support them (and the caller, e.g. mv, can use rename
+		 * without flags) */
 		struct fuse_rename_in renamein = {
 			.newdir = newdirid
 		};
@@ -1306,7 +1328,7 @@ int vu_fuse_rename(const char *oldpath, const char *newpath, int flags) {
 			err = -EINVAL;
 	}
 
-	if (err == 0) {
+	if (err == 0 && newnodeid != nodeid) {
 		uint64_t nlookup;
 		if (fn_delnode(fusemount->fnbuf, nodeid, &nlookup) > 0)
 			fuse_forget(fusemount, nodeid, nlookup);
@@ -1315,6 +1337,11 @@ int vu_fuse_rename(const char *oldpath, const char *newpath, int flags) {
 			fuse_forget(fusemount, newnodeid, nlookup);
 	}
 	fuse_dirunlock2(fusemount, olddirid, newdirid);
+	if (newnodeid != 0)
+		fuse_unpin(fusemount, newnodeid);
+	fuse_unpin(fusemount, nodeid);
+	fuse_unpin(fusemount, newdirid);
+	fuse_unpin(fusemount, olddirid);
 
 	if (err < 0)
 		return errno = -err, -1;
