@@ -871,11 +871,13 @@ void wi_rename(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		}
 		ret_value = service_syscall(ht, __VU_rename)(vuht_path2mpath(ht, oldpath), sd->extra->mpath, flags);
 		if (ret_value < 0 && errno == ENOSYS) {
-			if (sd->extra->statbuf.st_mode == 0 && (flags & ~RENAME_NOREPLACE) == 0) {
+			if (sd->extra->statbuf.st_mode == 0 && (flags & ~RENAME_NOREPLACE) == 0 &&
+					!S_ISDIR(oldstat.st_mode)) {
 				/* workaround if rename is not available:
 				 * link + unlink. Only when newpath does not exist:
 				 * otherwise link would add a second entry for newpath
-				 * (or fail) instead of replacing it */
+				 * (or fail) instead of replacing it.
+				 * Not for directories: they cannot be linked */
 				ret_value = service_syscall(ht, __VU_link)(vuht_path2mpath(ht, oldpath), sd->extra->mpath);
 				if (ret_value == 0)
 					ret_value = service_syscall(ht, __VU_unlink)(vuht_path2mpath(ht, oldpath), oldpath);
