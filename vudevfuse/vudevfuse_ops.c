@@ -1238,9 +1238,17 @@ int vu_fuse_rename(const char *oldpath, const char *newpath, int flags) {
 	/* the node of newpath (if any) has been replaced (or moved to oldpath
 	 * by RENAME_EXCHANGE): the cached newpath -> node mapping must be dropped */
 	uint64_t newnodeid = 0;
-	if (fuse_lstat(fusemount, newpath, &statbuf, &newnodeid, LSTAT_THIS) < 0 ||
-			newnodeid == nodeid)
+	if (fuse_lstat(fusemount, newpath, &statbuf, &newnodeid, LSTAT_THIS) < 0)
 		newnodeid = 0;
+	else if (newnodeid == nodeid) {
+		/* oldpath and newpath are the same file: as in Linux, rename does
+		 * nothing, daemons rely on it (e.g. a rename from a path to itself
+		 * waits forever for the lock of its node in libfuse). */
+		fuse_dirunlock2(fusemount, olddirid, newdirid);
+		if (flags & RENAME_NOREPLACE)
+			return errno = EEXIST, -1;
+		return 0;
+	}
 
 	int err;
 	if (fusemount->initdata.minor < 23) {
