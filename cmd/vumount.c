@@ -24,7 +24,10 @@
 #include<string.h>
 #include<getopt.h>
 #include<sys/mount.h>
+#include<errno.h>
+#include<limits.h>
 #include<stropt.h>
+#include<vulib.h>
 
 #define DEFAULT_FILESYSTEMTYPE ""
 #define DEFAULT_MOUNTFLAGS (MS_SILENT)
@@ -127,6 +130,60 @@ char *parse_options(char *options, unsigned long *mountflags) {
 }
 
 
+/* umvu chooses the module whose name is a prefix of the file system type
+	 (e.g. vudev for vudevpartx, fuse for fuse.fuse2fs).
+	 Which module should be loaded? It returns 1 and the name of the module in modname,
+	 0 if there is no hint (the module is loaded, or no module matches),
+	 -1 if vumount is not running in VUOS */
+static int mount_hint(const char *filesystemtype, char *modname, size_t size) {
+	long bufsize = vu_lsmod(NULL, 0);
+	char *saveptr;
+	char *line;
+	if (bufsize < 0)
+		return -1;
+	char buf[bufsize];
+	if (vu_lsmod(buf, bufsize) < 0)
+		return -1;
+	buf[bufsize - 1] = 0;
+	/* vu_lsmod: a line "name: description" for each loaded module */
+	for (line = strtok_r(buf, "\n", &saveptr); line != NULL;
+			line = strtok_r(NULL, "\n", &saveptr)) {
+		char *colon = strchr(line, ':');
+		if (colon)
+			*colon = 0;
+		if (*line && strncmp(filesystemtype, line, strlen(line)) == 0)
+			return 0;
+	}
+	/* the module is the shortest prefix of the type which exists:
+		 the names of the file system types begin by the name of their module */
+	for (size_t n = 1; n <= strlen(filesystemtype) && n < size; n++) {
+		snprintf(modname, n + 1, "%s", filesystemtype);
+		if (strchr(modname, '/') != NULL)
+			break;
+		if (vu_module_exists(modname) == 0)
+			return 1;
+	}
+	return 0;
+}
+
+/* print the error of a failed mount and a hint, if any */
+static void mount_error(const char *progname, const char *filesystemtype, int err) {
+	char modname[NAME_MAX + 1];
+	switch (mount_hint(filesystemtype, modname, sizeof(modname))) {
+		case -1:
+			fprintf(stderr, "%s: %s (not running in VUOS)\n", progname, strerror(err));
+			return;
+		case 1:
+			fprintf(stderr, "%s: file system type %s: module %s is not loaded (vu_insmod %s)\n",
+					progname, filesystemtype, modname, modname);
+			return;
+	}
+	if (err == ENODEV && *filesystemtype)
+		fprintf(stderr, "%s: unknown file system type %s\n", progname, filesystemtype);
+	else
+		fprintf(stderr, "%s: %s\n", progname, strerror(err));
+}
+
 int main(int argc, char *argv[])
 {
 	char *progname = basename(argv[0]);
@@ -193,7 +250,9 @@ int main(int argc, char *argv[])
 
 	options = parse_options(options, &mountflags);
 
-	if (mount(source, target, filesystemtype, mountflags, options) < 0)
-		perror(progname);
+	if (mount(source, target, filesystemtype, mountflags, options) < 0) {
+		mount_error(progname, filesystemtype, errno);
+		return 1;
+	}
 	return 0;
 }
