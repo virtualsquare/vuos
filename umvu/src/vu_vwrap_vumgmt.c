@@ -248,6 +248,15 @@ void vuctl_setdebugcolors(struct syscall_descriptor_t *sd) {
 	sd->ret_value = 0;
 }
 
+void vuctl_module_exists(struct syscall_descriptor_t *sd) {
+	char modname[PATH_MAX];
+	syscall_arg_t name_addr = sd->syscall_args[1];
+	if (umvu_peek_str(name_addr, modname, PATH_MAX) < 0)
+		sd->ret_value = -EINVAL;
+	else
+		sd->ret_value = module_exists(modname) ? 0 : -ENOENT;
+}
+
 void vw_vuctl(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	syscall_arg_t tag = sd->syscall_args[0];
 	switch (tag) {
@@ -271,6 +280,9 @@ void vw_vuctl(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 			break;
 		case VUCTL_SET_DEBUGCOLOR:
 			vuctl_setdebugcolors(sd);
+			break;
+		case VUCTL_MODULE_EXISTS:
+			vuctl_module_exists(sd);
 			break;
 		default:
 			sd->ret_value = -EINVAL;

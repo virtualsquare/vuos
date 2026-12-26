@@ -21,6 +21,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <limits.h>
 #include <unistd.h>
 #include <dlfcn.h>
 #include <errno.h>
@@ -49,10 +50,6 @@ long sys_enosys(void)
 #define USER_MODULES_PATH "/.vu/modules"
 #define MODULES_EXT ".so"
 
-#ifndef MAX
-#define MAX(a, b) ((a > b) ? a : b)
-#endif
-
 static inline char *gethomedir(void) {
 	char *homedir = getenv("HOME");
 	/* If there is no home directory, use CWD */
@@ -65,11 +62,11 @@ static inline char *gethomedir(void) {
  * Try to dlopen a module (o submodule) trying different names and locations:
  *
  * 1) dlopen(modname)
- * 2) dlopen(modname.so)
- * 3) dlopen(user_vu_plugin_directory/modname)
- * 4) dlopen(user_vu_plugin_directory/modname.so)
- * 5) dlopen(global_vu_plugin_directory/modname)
- * 6) dlopen(global_vu_plugin_directory/modname.so)
+ * 2) dlopen(user_vu_plugin_directory/modname)
+ * 3) dlopen(user_vu_plugin_directory/modname.so)
+ * 4) dlopen(global_vu_plugin_directory/modname)
+ * 5) dlopen(global_vu_plugin_directory/modname.so)
+ * (2-5: see module_candidate)
  *
  * The search stops at the first file which exists.
  * If the module cannot be loaded, errno is:
@@ -85,24 +82,22 @@ static int file_exists_broken(const char *path, int flags) {
 	return 1;
 }
 
+/* the candidate path number i of a module in the module directories,
+	 in the search order. -1: no more candidates */
+static int module_candidate(const char *modname, int i, char *path, size_t size) {
+	switch (i) {
+		case 0: return snprintf(path, size, "%s%s/%s", gethomedir(), USER_MODULES_PATH, modname);
+		case 1: return snprintf(path, size, "%s%s/%s%s", gethomedir(), USER_MODULES_PATH, modname, MODULES_EXT);
+		case 2: return snprintf(path, size, "%s/%s", MODULES_INSTALL_PATH, modname);
+		case 3: return snprintf(path, size, "%s/%s%s", MODULES_INSTALL_PATH, modname, MODULES_EXT);
+		default: return -1;
+	}
+}
+
 static void *module_dlopen(const char *modname, int flags)
 {
-#define TRY_DLOPEN(...) \
-	{ \
-		snprintf(testpath, tplen, __VA_ARGS__); \
-		if ((handle = dlopen(testpath, flags))) { \
-			return handle; \
-		} \
-		if (file_exists_broken(testpath, flags)) \
-			return errno = ELIBBAD, NULL; \
-	}
 	void *handle;
-	char *homedir = gethomedir();
-	int tplen = strlen(modname) + strlen(MODULES_EXT) +
-		2 + // + 1 is for a '/' and + 1 for \0
-		MAX(strlen(MODULES_INSTALL_PATH),
-				strlen(homedir) + strlen(USER_MODULES_PATH));
-	char testpath[tplen];
+	char path[PATH_MAX];
 
 	if (!modname)
 		return NULL;
@@ -111,13 +106,27 @@ static void *module_dlopen(const char *modname, int flags)
 	if (strchr(modname, '/') != NULL && file_exists_broken(modname, flags))
 		return errno = ELIBBAD, NULL;
 
-	TRY_DLOPEN("%s%s/%s", homedir, USER_MODULES_PATH, modname);
-	TRY_DLOPEN("%s%s/%s%s", homedir, USER_MODULES_PATH, modname, MODULES_EXT);
-	TRY_DLOPEN("%s/%s", MODULES_INSTALL_PATH, modname);
-	TRY_DLOPEN("%s/%s%s", MODULES_INSTALL_PATH, modname, MODULES_EXT);
+	for (int i = 0; module_candidate(modname, i, path, PATH_MAX) >= 0; i++) {
+		if ((handle = dlopen(path, flags)))
+			return handle;
+		if (file_exists_broken(path, flags))
+			return errno = ELIBBAD, NULL;
+	}
 	errno = ENOENT;
 	return NULL;
-#undef TRY_DLOPEN
+}
+
+/* does the module exist? The search of module_dlopen, without loading the module.
+	 (dlopen(modname) of a name without '/' searches the library paths of the dynamic
+	 loader: it is not tested, as it cannot be tested without loading the module) */
+int module_exists(const char *modname) {
+	char path[PATH_MAX];
+	if (strchr(modname, '/') != NULL)
+		return access(modname, F_OK) == 0;
+	for (int i = 0; module_candidate(modname, i, path, PATH_MAX) >= 0; i++)
+		if (access(path, F_OK) == 0)
+			return 1;
+	return 0;
 }
 
 /* utility function to load sub-modules.

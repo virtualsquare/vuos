@@ -16,6 +16,8 @@ typedef long (*syscall_t)();
 #endif
 
 struct vu_service_t *module_load(const char *modname);
+/* does the module exist? (as module_load would search it, without loading it) */
+int module_exists(const char *modname);
 syscall_t *vu_syscall_handler_pointer(struct vu_service_t *service, char *name);
 void module_unload(struct vu_service_t *service);
 

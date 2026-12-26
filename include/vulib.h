@@ -29,6 +29,7 @@
 #define VUCTL_DEL_DEBUGTAGS 5
 #define VUCTL_GET_DEBUGTAGNAME 6
 #define VUCTL_SET_DEBUGCOLOR 7
+#define VUCTL_MODULE_EXISTS 8
 #if 0
 /* not yet implemented */
 #define VUCTL_ATTACH
@@ -102,6 +103,11 @@ static inline long vu_get_debugtagname(int tag, char *string, size_t len) {
 
 static inline long vu_set_debugcolor(char *debugcolor) {
 	return syscall(__NR_vuctl, VUCTL_SET_DEBUGCOLOR, debugcolor);
+}
+
+/* 0 if the module exists (vu_insmod would find it), -1 otherwise (errno: ENOENT) */
+static inline long vu_module_exists(char *modname) {
+	return syscall(__NR_vuctl, VUCTL_MODULE_EXISTS, modname);
 }
 
 static inline long msocket(char *stack, int domain, int type, int protocol) {
