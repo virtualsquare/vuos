@@ -16,6 +16,10 @@ void vu_fs_set_rootdir(char *dir);
 /* change the umask directory: return the previous mask */
 mode_t vu_fs_set_umask(mode_t mask);
 
+/* the fs info (cwd, root, umask) of the current thread is shared (CLONE_FS):
+	 the thread gets a private copy (unshare) */
+void vu_fs_unshare(void);
+
 /* helper functions */
 
 void vu_fs_get_rootdir(char *dest, size_t n);

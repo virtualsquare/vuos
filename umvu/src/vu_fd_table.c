@@ -243,9 +243,7 @@ int vu_fd_close(int fd, int nested) {
 	return ret_value;
 }
 
-/* the fd table of the current thread is shared (CLONE_FILES):
-	 the thread gets a private copy */
-static void vu_fd_unshare(void) {
+void vu_fd_unshare(void) {
 	int shared;
 	pthread_rwlock_rdlock(&vu_fd->lock);
 	shared = vu_fd->count > 1;

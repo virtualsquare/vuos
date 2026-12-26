@@ -937,6 +937,25 @@ void wo_fcntl(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	sd->ret_value = ret_value;
 }
 
+/* unshare: the thread gets a private copy of its fd table (CLONE_FILES)
+	 and of its cwd, root and umask (CLONE_FS) */
+void wi_unshare(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
+	if (!sd->extra->nested)
+		sd->action = DOIT_CB_AFTER;
+}
+
+void wo_unshare(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
+	if (sd->orig_ret_value == 0) {
+		int flags = sd->syscall_args[0];
+		if (flags & CLONE_FILES)
+			vu_fd_unshare();
+		/* as in the kernel: CLONE_NEWNS and CLONE_NEWUSER imply CLONE_FS */
+		if (flags & (CLONE_FS | CLONE_NEWNS | CLONE_NEWUSER))
+			vu_fs_unshare();
+	}
+	sd->ret_value = sd->orig_ret_value;
+}
+
 /* umask */
 /* umask always succeeds. just copy the value */
 void wi_umask(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {

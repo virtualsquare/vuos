@@ -161,6 +161,18 @@ static void vu_fs_terminate(void) {
 		pthread_rwlock_unlock(&vu_fs->lock);
 }
 
+void vu_fs_unshare(void) {
+	int shared;
+	pthread_rwlock_rdlock(&vu_fs->lock);
+	shared = vu_fs->count > 1;
+	pthread_rwlock_unlock(&vu_fs->lock);
+	if (shared) {
+		struct vu_fs_t *newfs = vu_fs_clone(0);
+		vu_fs_terminate();
+		vu_fs = newfs;
+	}
+}
+
 static void *vu_fs_tracer_upcall(inheritance_state_t state, void *ioarg, void *arg) {
 	void *ret_value = NULL;
 	switch (state) {
