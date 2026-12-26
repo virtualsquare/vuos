@@ -21,6 +21,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <service.h>
@@ -70,7 +71,19 @@ static inline char *gethomedir(void) {
  * 5) dlopen(global_vu_plugin_directory/modname)
  * 6) dlopen(global_vu_plugin_directory/modname.so)
  *
+ * The search stops at the first file which exists.
+ * If the module cannot be loaded, errno is:
+ *   ENOENT: no such file;
+ *   ELIBBAD: the file exists but it cannot be loaded (the reason is printed).
  */
+
+/* dlopen failed: does the file exist? (RTLD_NOLOAD: it is not loaded yet, not broken) */
+static int file_exists_broken(const char *path, int flags) {
+	if ((flags & RTLD_NOLOAD) || access(path, F_OK) != 0)
+		return 0;
+	printk(KERN_ERR "%s\n", dlerror()); /* dlerror includes the path */
+	return 1;
+}
 
 static void *module_dlopen(const char *modname, int flags)
 {
@@ -80,6 +93,8 @@ static void *module_dlopen(const char *modname, int flags)
 		if ((handle = dlopen(testpath, flags))) { \
 			return handle; \
 		} \
+		if (file_exists_broken(testpath, flags)) \
+			return errno = ELIBBAD, NULL; \
 	}
 	void *handle;
 	char *homedir = gethomedir();
@@ -93,11 +108,14 @@ static void *module_dlopen(const char *modname, int flags)
 		return NULL;
 	if ((handle = dlopen(modname, flags)))
 		return handle;
+	if (strchr(modname, '/') != NULL && file_exists_broken(modname, flags))
+		return errno = ELIBBAD, NULL;
 
 	TRY_DLOPEN("%s%s/%s", homedir, USER_MODULES_PATH, modname);
 	TRY_DLOPEN("%s%s/%s%s", homedir, USER_MODULES_PATH, modname, MODULES_EXT);
 	TRY_DLOPEN("%s/%s", MODULES_INSTALL_PATH, modname);
 	TRY_DLOPEN("%s/%s%s", MODULES_INSTALL_PATH, modname, MODULES_EXT);
+	errno = ENOENT;
 	return NULL;
 #undef TRY_DLOPEN
 }

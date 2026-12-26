@@ -249,7 +249,10 @@ __attribute__((always_inline))
 	 immediate detach and lazy delete) */
 int vuht_del(struct vuht_entry_t *hte, int umountflags);
 
-/* load submodules */
+/* load submodules.
+	 On error it returns NULL and errno is:
+	   ENOENT: no such file;
+	   ELIBBAD: the file exists but it cannot be loaded (the reason is printed). */
 void *vu_mod_dlopen(const char *modname, int flags);
 
 /* inheritance management, define an upcall function to
