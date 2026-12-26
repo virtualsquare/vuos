@@ -161,6 +161,15 @@ void wi_statx(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 }
 
 /* readlink, readlinkat */
+/* is the path argument at addr an empty string? */
+static int is_empty_path(uintptr_t addr, int nested) {
+	char firstchar;
+	if (nested)
+		return *((char *) addr) == 0;
+	else
+		return umvu_peek_data(addr, &firstchar, 1) == 0 && firstchar == 0;
+}
+
 void wi_readlink(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	if (ht) {
 		/* standard args */
@@ -190,6 +199,11 @@ void wi_readlink(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		sd->action = SKIPIT;
 		ret_value = service_syscall(ht, __VU_readlink)(sd->extra->mpath, buf, PATH_MAX + 1);
 		if (ret_value < 0) {
+			/* as in Linux: readlinkat with an empty path on a file which is not
+				 a symbolic link fails with ENOENT */
+			if (errno == EINVAL && syscall_number == __NR_readlinkat &&
+					is_empty_path(sd->syscall_args[1], nested))
+				errno = ENOENT;
 			sd->ret_value = -errno;
 			return;
 		}
@@ -628,15 +642,6 @@ void wi_utimensat(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		/* store results */
 		sd->ret_value = ret_value;
 	}
-}
-
-/* is the path argument at addr an empty string? */
-static int is_empty_path(uintptr_t addr, int nested) {
-	char firstchar;
-	if (nested)
-		return *((char *) addr) == 0;
-	else
-		return umvu_peek_data(addr, &firstchar, 1) == 0 && firstchar == 0;
 }
 
 /* link/rename (and their *at variants) have two pathnames: the core

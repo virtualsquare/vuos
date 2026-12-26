@@ -125,9 +125,12 @@ static int path_type(int syscall_number, syscall_arg_t *args) {
 	return type;
 }
 
-/* AT_EMPTY_PATH: if the path is empty the system call operates on the dirfd file */
+/* AT_EMPTY_PATH: if the path is empty the system call operates on the dirfd file.
+	 readlinkat has no flags arg: it always operates on dirfd if the path is empty */
 static inline int is_at_empty_path(int syscall_number, syscall_arg_t *args) {
 	int flagsarg = vu_arch_table_flagsarg(syscall_number);
+	if (syscall_number == __NR_readlinkat)
+		return 1;
 	return flagsarg >= 0 && vu_arch_table_flagskind(syscall_number) == ARCH_FLAGS_AT &&
 		(args[flagsarg] & AT_EMPTY_PATH);
 }
