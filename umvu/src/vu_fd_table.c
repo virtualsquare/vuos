@@ -27,6 +27,7 @@
 #include <stdint.h>
 #include <sys/types.h>
 #include <sys/stat.h>
+#include <linux/close_range.h>
 #include <xcommon.h>
 #include <vu_log.h>
 #include <vu_inheritance.h>
@@ -103,6 +104,29 @@ static struct vu_fd_table_t *vu_fd_create(void) {
 	return(newfd);
 }
 
+/* create a copy of fd_table: update the usage count of fnode elements */
+static struct vu_fd_table_t *vu_fd_copy(struct vu_fd_table_t *fd_table) {
+	struct vu_fd_table_t *newfd;
+	int i;
+	newfd = malloc(sizeof(struct vu_fd_table_t));
+	fatal(newfd);
+	pthread_rwlock_rdlock(&fd_table->lock);
+	newfd->table_size = fd_table->table_size;
+	newfd->fnode = malloc(newfd->table_size * sizeof(newfd->fnode[0]));
+	fatal(newfd->fnode);
+	newfd->flags = malloc(newfd->table_size * sizeof(newfd->flags[0]));
+	fatal(newfd->flags);
+	for (i = 0; i < newfd->table_size ; i++) {
+		vu_fnode_dup(fd_table->fnode[i]);
+		newfd->fnode[i] = fd_table->fnode[i];
+		newfd->flags[i] = fd_table->flags[i];
+	}
+	pthread_rwlock_unlock(&fd_table->lock);
+	pthread_rwlock_init(&newfd->lock, NULL);
+	newfd->count=1;
+	return newfd;
+}
+
 static void *vu_fd_clone(void *arg) {
 	int flags = *(int *)arg;
 	struct vu_fd_table_t *newfd;
@@ -116,26 +140,8 @@ static void *vu_fd_clone(void *arg) {
 		pthread_rwlock_unlock(&vu_fd->lock);
 		return newfd;
 	} else {
-		/* create a new fd table.
-			 update the usage count of fnode elements
-		 */
-		int i;
-		newfd = malloc(sizeof(struct vu_fd_table_t));
-		fatal(newfd);
-		pthread_rwlock_rdlock(&vu_fd->lock);
-		newfd->table_size = vu_fd->table_size;
-		newfd->fnode = malloc(newfd->table_size * sizeof(newfd->fnode[0]));
-		fatal(newfd->fnode);
-		newfd->flags = malloc(newfd->table_size * sizeof(newfd->flags[0]));
-		fatal(newfd->flags);
-		for (i = 0; i < newfd->table_size ; i++) {
-			vu_fnode_dup(vu_fd->fnode[i]);
-			newfd->fnode[i] = vu_fd->fnode[i];
-			newfd->flags[i] = vu_fd->flags[i];
-		}
-		pthread_rwlock_unlock(&vu_fd->lock);
-		pthread_rwlock_init(&newfd->lock, NULL);
-		newfd->count=1;
+		/* create a new fd table */
+		newfd = vu_fd_copy(vu_fd);
 		printkdebug(d, "clone %p->%p count=%d", vu_fd, newfd, newfd->count);
 	}
 	return newfd;
@@ -235,6 +241,52 @@ int vu_fd_close(int fd, int nested) {
 		pthread_rwlock_unlock(&fd_table->lock);
 	}
 	return ret_value;
+}
+
+/* the fd table of the current thread is shared (CLONE_FILES):
+	 the thread gets a private copy */
+static void vu_fd_unshare(void) {
+	int shared;
+	pthread_rwlock_rdlock(&vu_fd->lock);
+	shared = vu_fd->count > 1;
+	pthread_rwlock_unlock(&vu_fd->lock);
+	if (shared) {
+		struct vu_fd_table_t *newfd = vu_fd_copy(vu_fd);
+		printkdebug(d, "unshare %p->%p", vu_fd, newfd);
+		vu_fd_terminate();
+		vu_fd = newfd;
+	}
+}
+
+void vu_fd_close_range(unsigned int first, unsigned int last, int nested, int flags) {
+	struct vu_fd_table_t *fd_table;
+	unsigned int fd;
+	if ((flags & CLOSE_RANGE_UNSHARE) && !nested)
+		vu_fd_unshare();
+	fd_table = VU_FD_TABLE(nested);
+	fatal(fd_table);
+	printkdebug(d, "close_range %p fd=%u-%u flags=%x", fd_table, first, last, flags);
+	for (fd = first; fd <= last; fd++) {
+		struct vu_fnode_t *oldfnode = NULL;
+		pthread_rwlock_wrlock(&fd_table->lock);
+		if (fd >= (unsigned int) fd_table->table_size) {
+			pthread_rwlock_unlock(&fd_table->lock);
+			break;
+		}
+		if (fd_table->fnode[fd] != NULL) {
+			if (flags & CLOSE_RANGE_CLOEXEC)
+				fd_table->flags[fd] |= FD_CLOEXEC;
+			else {
+				oldfnode = fd_table->fnode[fd];
+				fd_table->fnode[fd] = NULL;
+				fd_table->flags[fd] = 0;
+			}
+		}
+		pthread_rwlock_unlock(&fd_table->lock);
+		/* fd table must be unlocked for recursion */
+		if (oldfnode != NULL)
+			vu_fnode_close(oldfnode);
+	}
 }
 
 void vu_fd_dup(int fd, int nested, int oldfd, int fdflags) {

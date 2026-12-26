@@ -303,6 +303,34 @@ void wo_close(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	sd->ret_value = sd->orig_ret_value;
 }
 
+/* close_range: as close, for all the fds in the range.
+ * the fds of virtual files are fake files: the kernel closes them and
+ * vu_fd_close_range closes the virtual files */
+void wi_close_range(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
+	int nested = sd->extra->nested;
+	if (nested) {
+		/* do not use DOIT_CB_AFTER: close_range must be real, not further virtualized */
+		unsigned int first = sd->syscall_args[0];
+		unsigned int last = sd->syscall_args[1];
+		int flags = sd->syscall_args[2];
+		if (r_close_range(first, last, flags) < 0)
+			sd->ret_value = -errno;
+		else {
+			vu_fd_close_range(first, last, VU_NESTED, flags);
+			sd->ret_value = 0;
+		}
+		sd->action = SKIPIT;
+	} else
+		sd->action = DOIT_CB_AFTER;
+}
+
+void wo_close_range(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
+	if (sd->orig_ret_value == 0)
+		vu_fd_close_range(sd->syscall_args[0], sd->syscall_args[1], VU_NOT_NESTED,
+				sd->syscall_args[2]);
+	sd->ret_value = sd->orig_ret_value;
+}
+
 static int file_close_upcall(struct vuht_entry_t *ht, int sfd, void *private) {
 	if (ht) {
 		int ret_value;

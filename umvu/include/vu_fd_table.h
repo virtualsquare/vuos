@@ -25,6 +25,11 @@ void vu_fd_set_fnode(int fd, int nested, struct vu_fnode_t *fnode, int fdflags);
 /* delete the mapping about fd */
 int vu_fd_close(int fd, int nested);
 
+/* close_range: delete the mappings of the fds from first to last
+	 (CLOSE_RANGE_CLOEXEC: set their FD_CLOEXEC flag instead).
+	 CLOSE_RANGE_UNSHARE: a shared fd table is copied first */
+void vu_fd_close_range(unsigned int first, unsigned int last, int nested, int flags);
+
 /* manage a dup, copy the mapping */
 void vu_fd_dup(int fd, int nested, int oldfd, int fdflags);
 
