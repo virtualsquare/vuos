@@ -220,6 +220,10 @@ static int vdestack_ioctl (int fd, unsigned long request, void *addr) {
 		return ioctl(fd, request, addr);
 }
 
+static int vdestack_fcntl (int fd, int cmd, long arg) {
+	return fcntl(fd, cmd, arg);
+}
+
 int vdestack_init(const char *source, unsigned long flags, const char *args, void **private_data) {
 	struct vdestack *vdestack = vde_addstack((char *) source, NULL);
 	if (vdestack != NULL) {
@@ -250,6 +254,7 @@ struct vunet_operations vunet_ops = {
 	.setsockopt = setsockopt,
 	.shutdown = shutdown,
 	.ioctl = vdestack_ioctl,
+	.fcntl = vdestack_fcntl,
 	.close = close,
 
 	.epoll_ctl = epoll_ctl,

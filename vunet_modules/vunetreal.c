@@ -1,3 +1,4 @@
+#include <fcntl.h>
 #include <vunet.h>
 
 static int supported_domain (int domain) {
@@ -16,6 +17,10 @@ static int netreal_ioctl (int fd, unsigned long request, void *addr) {
 	return ioctl(fd, request, addr);
 }
 
+static int netreal_fcntl (int fd, int cmd, long arg) {
+	return fcntl(fd, cmd, arg);
+}
+
 struct vunet_operations vunet_ops = {
 	.socket = socket,
 	.bind = bind,
@@ -30,6 +35,7 @@ struct vunet_operations vunet_ops = {
 	.setsockopt = setsockopt,
 	.shutdown = shutdown,
 	.ioctl = netreal_ioctl,
+	.fcntl = netreal_fcntl,
 	.close = close,
 
 	.epoll_ctl = epoll_ctl,
