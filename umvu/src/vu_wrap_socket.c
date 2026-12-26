@@ -97,7 +97,7 @@ void wi_socket(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 				int fd;
 				sd->ret_value = fd = r_open(vu_fnode_get_vpath(fnode), O_CREAT | O_RDWR, 0600);
 				if (fd >= 0)
-					vu_fd_set_fnode(fd, nested, fnode, flags);
+					vu_fd_set_fnode(fd, nested, fnode, (flags & O_CLOEXEC) ? FD_CLOEXEC : 0);
 				else
 					vu_fnode_close(fnode);
 			} else {
@@ -119,7 +119,8 @@ void wo_socket(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	int fd = sd->orig_ret_value;
 	if (ht) {
 		struct vu_fnode_t *fnode = sd->inout;
-		int fdflags = sd->syscall_args[1] & O_CLOEXEC ? FD_CLOEXEC : 0;
+		/* the call has been rewritten as openat(AT_FDCWD, vpath, flags, 0600) */
+		int fdflags = sd->syscall_args[2] & O_CLOEXEC ? FD_CLOEXEC : 0;
 		if (fd >= 0) {
 			vu_fd_set_fnode(fd, VU_NOT_NESTED, fnode, fdflags);
 		} else {
@@ -270,7 +271,7 @@ void wi_accept4(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 				int fd;
 				sd->ret_value = fd = r_open(vu_fnode_get_vpath(fnode), O_CREAT | O_RDWR, 0600);
 				if (fd >= 0)
-					vu_fd_set_fnode(fd, nested, fnode, fflags);
+					vu_fd_set_fnode(fd, nested, fnode, (fflags & O_CLOEXEC) ? FD_CLOEXEC : 0);
 				else
 					vu_fnode_close(fnode);
 			} else {
@@ -319,7 +320,8 @@ void wo_accept4(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		int fd = sd->orig_ret_value;
 		if (ht) {
 			struct vu_fnode_t *fnode = sd->inout;
-			int fdflags = sd->syscall_args[1] & O_CLOEXEC ? FD_CLOEXEC : 0;
+			/* the call has been rewritten as openat(AT_FDCWD, vpath, flags, 0600) */
+			int fdflags = sd->syscall_args[2] & O_CLOEXEC ? FD_CLOEXEC : 0;
 			if (fd >= 0) {
 				vu_fd_set_fnode(fd, VU_NOT_NESTED, fnode, fdflags);
 			} else {
