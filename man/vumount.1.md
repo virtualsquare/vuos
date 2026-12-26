@@ -82,8 +82,66 @@ system call directly, without all the other management actions provided by
   `-R`, `--rbind`
 : mount a subtree and all submounts somewhere else
 
+# FILE SYSTEM TYPES AND MODULES
+
+The file system type selects the VUOS module that manages the mount:
+the module whose name is a prefix of the type. For example the module
+`vudev` manages the type `vudevpartx`, `vunet` manages `vunetvdestack`,
+`vufuse` manages `vufuse2fs`. The module must be loaded first, using
+`vu_insmod`(1).
+
+# MODULES AND PROGRAMS
+
+A file system type *module*`.`*program* means that the service of the
+module is provided by a program which mounts by itself:
+
+    vumount -t module.program -o options source destination
+
+runs
+
+    program source destination -o options
+
+and returns its exit status. The options are those given by `-o`,
+plus `ro` or `rw` for `-r` or `-w`. The program is searched in the `PATH`.
+
+For example, the module `fuse` provides a virtual `/dev/fuse`, so that
+unmodified FUSE daemons (e.g. `fuse2fs`, `sshfs`) implement FUSE file
+systems. As `mount.fuse3`(8) does for the kernel,
+`vumount -t fuse.fuse2fs -o rw image /mnt` runs the daemon
+`fuse2fs image /mnt -o rw`. The daemon mounts the file system and goes
+in background: `vumount` returns when the file system is mounted.
+
+# DIAGNOSTICS
+
+When a mount fails, `vumount` explains why, if it can:
+
+  `module` *module* `is not loaded (vu_insmod` *module*`)`
+: no loaded module manages the file system type: without a module the
+  mount is not virtualized, and the error returned by the kernel
+  (e.g. `Operation not permitted`) is misleading.
+
+  `unknown file system type` *fstype*
+: the module is loaded, but it does not provide this file system type.
+
+  `not running in VUOS`
+: `vumount` is not running in a VUOS session (`umvu`(1)).
+
+# EXIT STATUS
+
+`vumount` returns 0 if the file system has been mounted, 1 otherwise.
+
+# EXAMPLES
+
+    $ vu_insmod vufuse
+    $ vumount -t vufuse2fs -o rw image.ext4 /mnt
+
+    $ vu_insmod fuse
+    $ vumount -t fuse.fuse2fs -o rw image.ext4 /mnt
+    $ vumount -t fuse.sshfs user@host:/dir /mnt
+
 # SEE ALSO
-umvu(1), vu_insmod(1), vu_lsmod(1), vu_rmmod(1), vuumount(1), vudebug(1)
+umvu(1), vu_insmod(1), vu_lsmod(1), vu_rmmod(1), vuumount(1), vudebug(1),
+mount.fuse3(8)
 
 # AUTHOR
 
