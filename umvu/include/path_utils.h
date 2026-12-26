@@ -6,6 +6,10 @@
 	 deallocated by free(3) */
 
 /* trailing_slash (if not NULL) is set if path has trailing slashes (see path_utils.c) */
+/* flags: the flags of canon_realpath (see canonicalize.h) and: */
+/* a symbolic link followed by trailing slashes is not followed
+	 (system calls on the name of the file in its directory, e.g. rmdir) */
+#define TRAILING_SLASH_NOFOLLOW 0x100
 char *get_path(int dirfd, syscall_arg_t addr, struct stat *buf, int flags,
 		uint8_t *need_rewrite, uint8_t *trailing_slash, int nested);
 

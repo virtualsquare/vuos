@@ -59,7 +59,7 @@ static inline int realpath_flags(int flags) {
 /* get a pathname from a user space process and canonicalize it.
 	 Trailing slashes mean that the pathname must be a directory: they are
 	 removed (canonicalized paths have no trailing slash) and symbolic links
-	 are followed. If trailing_slash != NULL, *trailing_slash is set and the
+	 are followed (unless TRAILING_SLASH_NOFOLLOW). If trailing_slash != NULL, *trailing_slash is set and the
 	 caller checks the file (see get_syspath), otherwise the file must be an
 	 existing directory (ENOTDIR or ENOENT) */
 char *get_path(int dirfd, syscall_arg_t addr, struct vu_stat *buf, int flags,
@@ -85,7 +85,8 @@ char *get_path(int dirfd, syscall_arg_t addr, struct vu_stat *buf, int flags,
 		slash = 1;
 	if (slash) {
 		path = strndupa(path, len);
-		flags |= FOLLOWLINK;
+		if (!(flags & TRAILING_SLASH_NOFOLLOW))
+			flags |= FOLLOWLINK;
 	}
 	ret_value = canon_realpath_dup(path, realpath_flags(flags), &realpath_arg);
 	if (ret_value != NULL && slash && trailing_slash == NULL) {
@@ -187,26 +188,60 @@ int is_at_empty_syspath(struct syscall_descriptor_t *sd) {
 	return 0;
 }
 
+/* system calls on the name of a file in its directory: as in Linux,
+	 a symbolic link followed by trailing slashes is not followed */
+static int trailing_slash_nofollow(int syscall_number) {
+	switch (syscall_number) {
+		case __NR_mkdir:
+		case __NR_mkdirat:
+		case __NR_mknod:
+		case __NR_mknodat:
+		case __NR_symlink:
+		case __NR_symlinkat:
+		case __NR_link:
+		case __NR_linkat:
+		case __NR_unlink:
+		case __NR_unlinkat:
+		case __NR_rmdir:
+		case __NR_rename:
+		case __NR_renameat:
+		case __NR_renameat2:
+			return TRAILING_SLASH_NOFOLLOW;
+		default:
+			return 0;
+	}
+}
+
 /* a pathname with trailing slashes must be a directory (as in Linux):
 	 open with O_CREAT fails with EISDIR, an existing file which is not a
-	 directory with ENOTDIR. If the file does not exist, only mkdir and rename
-	 (of a directory, see wi_rename) can create it, the others fail with ENOENT */
+	 directory with ENOTDIR (EEXIST for the system calls creating a file).
+	 If the file does not exist, only mkdir and rename (of a directory,
+	 see wi_rename) can create it, the others fail with ENOENT */
 static char *check_trailing_slash(int syscall_number, syscall_arg_t *args,
 		char *path, struct vu_stat *buf) {
 	int creat = 0;
+	int newfile = 0;
 	if (path == NULL)
 		return NULL;
 	switch (syscall_number) {
 		case __NR_open: creat = args[1] & O_CREAT; break;
 		case __NR_openat: creat = args[2] & O_CREAT; break;
 		case __NR_creat: creat = 1; break;
+		case __NR_mkdir:
+		case __NR_mkdirat:
+		case __NR_mknod:
+		case __NR_mknodat:
+		case __NR_symlink:
+		case __NR_symlinkat:
+		case __NR_link:
+		case __NR_linkat: newfile = 1; break;
 	}
 	if (creat)
 		errno = EISDIR;
 	else if (buf->st_mode != 0) {
 		if (S_ISDIR(buf->st_mode))
 			return path;
-		errno = ENOTDIR;
+		errno = newfile ? EEXIST : ENOTDIR;
 	} else {
 		switch (syscall_number) {
 			case __NR_mkdir:
@@ -247,7 +282,8 @@ char *get_syspath(struct syscall_descriptor_t *sd, struct vu_stat *buf,
 			if (is_at_empty_path(syscall_number, sd->syscall_args))
 				flags |= PERMIT_EMPTY_PATH;
 		}
-		char *path = get_path(dirfd, sd->syscall_args[patharg], buf, flags,
+		char *path = get_path(dirfd, sd->syscall_args[patharg], buf,
+				flags | trailing_slash_nofollow(syscall_number),
 				need_rewrite, trailing_slash, VU_NOT_NESTED);
 		return *trailing_slash ?
 			check_trailing_slash(syscall_number, sd->syscall_args, path, buf) : path;
@@ -277,7 +313,8 @@ char *get_nested_syspath(int syscall_number, syscall_arg_t *args, struct vu_stat
 			if (is_at_empty_path(syscall_number, args))
 				flags |= PERMIT_EMPTY_PATH;
 		}
-		char *path = get_path(dirfd, args[patharg], buf, flags,
+		char *path = get_path(dirfd, args[patharg], buf,
+				flags | trailing_slash_nofollow(syscall_number),
 				need_rewrite, trailing_slash, VU_NESTED);
 		return *trailing_slash ?
 			check_trailing_slash(syscall_number, args, path, buf) : path;

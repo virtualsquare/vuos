@@ -817,7 +817,7 @@ void wi_rename(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		}
 		e = set_vepoch(sd->extra->epoch);
 		/* old/src path must be canonicalized */
-		oldpath = get_path(dirfd, oldaddr, &oldstat, 0, NULL, NULL, nested);
+		oldpath = get_path(dirfd, oldaddr, &oldstat, TRAILING_SLASH_NOFOLLOW, NULL, NULL, nested);
 		if (oldpath == NULL) {
 			sd->ret_value = -errno;
 			set_vepoch(e);
