@@ -120,13 +120,12 @@ int vu_vufuse_mount(const char *source, const char *target,
 	if(dlhandle == NULL ||
 			(pmain = dlsym(dlhandle,"main")) == NULL) {
 #pragma GCC diagnostic pop
-		/* print the reason: e.g. submodule not found or undefined symbol */
-		const char *err = dlerror();
-		printk(KERN_ERR "vufuse: cannot load %s: %s\n", filesystemtype,
-				err ? err : "unknown error");
-		if (dlhandle != NULL)
+		if (dlhandle != NULL) {
+			printk(KERN_ERR "vufuse: %s: %s\n", filesystemtype, dlerror());
 			dlclose(dlhandle);
-		errno = ENOSYS;
+			errno = ELIBBAD;
+		} else if (errno == ENOENT)
+			errno = ENODEV; /* unknown file system type */
 		return -1;
 	} else {
 		struct fusethreadopt smo;

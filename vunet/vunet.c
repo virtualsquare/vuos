@@ -394,13 +394,18 @@ int vu_vunet_fcntl(int sockfd, int cmd, long arg, void *fdprivate) {
 int vu_vunet_mount(const char *source, const char *target,
 		const char *filesystemtype, unsigned long mountflags,
 		const void *data) {
-	void *dlhandle = vu_mod_dlopen(filesystemtype, RTLD_NOW);
+	void *dlhandle;
 	struct vunet_operations *netops;
 	printkdebug(N, "mount \'%s\' \'%s\' %s", source, target, filesystemtype);
-	if (dlhandle == NULL || (netops = dlsym(dlhandle, "vunet_ops")) == NULL) {
-		if (dlhandle != NULL)
+	if ((dlhandle = vu_mod_dlopen(filesystemtype, RTLD_NOW)) == NULL ||
+			(netops = dlsym(dlhandle, "vunet_ops")) == NULL) {
+		if (dlhandle != NULL) {
+			printk(KERN_ERR "%s", dlerror());
 			dlclose(dlhandle);
-		return errno = ENODEV, -1;
+			errno = ELIBBAD;
+		} else if (errno == ENOENT)
+			errno = ENODEV; /* unknown file system type */
+		return -1;
 	} else {
 		struct vu_service_t *s = vu_mod_getservice();
 		struct vunet *vunet = malloc(sizeof(struct vunet));

@@ -266,19 +266,20 @@ static syscall_t vumisc_getsym(void *handle, const char *filesystemtype, const c
 int vu_vumisc_mount(const char *source, const char *target,
 		const char *filesystemtype, unsigned long mountflags,
 		const void *data) {
-	void *dlhandle = vu_mod_dlopen(filesystemtype, RTLD_NOW);
+	void *dlhandle;
 	struct vumisc_operations_t *misc_ops;
 	if (data == NULL)
 		data = "";
 	printkdebug(M,"MOUNT source:%s target:%s type:%s flags:0x%x data:%s",
 			source, target, filesystemtype, mountflags, data);
-	if(dlhandle == NULL ||
+	if((dlhandle = vu_mod_dlopen(filesystemtype, RTLD_NOW)) == NULL ||
 			(misc_ops = dlsym(dlhandle,"vumisc_ops")) == NULL) {
 		if (dlhandle != NULL) {
 			printk(KERN_ERR "%s",dlerror());
 			dlclose(dlhandle);
-		}
-		errno = ENOSYS;
+			errno = ELIBBAD;
+		} else if (errno == ENOENT)
+			errno = ENODEV; /* unknown file system type */
 		return -1;
 	} else {
 		struct vu_service_t *s = vu_mod_getservice();

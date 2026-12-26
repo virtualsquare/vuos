@@ -385,7 +385,7 @@ int vu_vudev_mount(const char *source, const char *target,
 		const void *data) {
 
 	struct vudev_operations_t *devops = NULL;
-	void *dlhandle = vu_mod_dlopen(filesystemtype, RTLD_NOW);
+	void *dlhandle;
 	if (data == NULL)
 		data = "";
 	printkdebug(D,"MOUNT source:%s target:%s type:%s flags:0x%x data:%s",
@@ -393,14 +393,15 @@ int vu_vudev_mount(const char *source, const char *target,
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wpedantic"
-	if(dlhandle == NULL ||
+	if((dlhandle = vu_mod_dlopen(filesystemtype, RTLD_NOW)) == NULL ||
 			(devops = dlsym(dlhandle,"vudev_ops")) == NULL) {
 #pragma GCC diagnostic pop
 		if (dlhandle != NULL) {
 			printk(KERN_ERR "%s",dlerror());
 			dlclose(dlhandle);
-		}
-		errno = ENOSYS;
+			errno = ELIBBAD;
+		} else if (errno == ENOENT)
+			errno = ENODEV; /* unknown file system type */
 		return -1;
 	} else {
 		struct vu_service_t *s = vu_mod_getservice();
