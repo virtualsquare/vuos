@@ -15,6 +15,16 @@ going multi-threading)
 
  */
 
+/* sequencing: the constructors of umvu core services can set their priority:
+	   __attribute__((constructor(INITFINI_PRIO_EARLY)))
+	 constructors with a priority run first (lower values first),
+	 those with no priority (i.e. 65535) run last, in link order
+	 (the alphabetical order of the source files).
+	 Destructors run in reverse order: a service initialized early,
+	 used by the other services, is terminated last.
+	 (priorities 0-100 are reserved for the implementation) */
+#define INITFINI_PRIO_EARLY 1000
+
 typedef void (*voidfun_t)(void);
 
 /* register a constructor/destructor */

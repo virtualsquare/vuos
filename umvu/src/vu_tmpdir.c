@@ -45,7 +45,8 @@ static void dirpath_fini(void) {
 	r_rmdir(dirpath);
 }
 
-__attribute__((constructor))
+/* early: the tmpdir is used by other services (vnodes) */
+__attribute__((constructor(INITFINI_PRIO_EARLY)))
 	static void init (void) {
 		vu_constructor_register(dirpath_init);
 		vu_destructor_register(dirpath_fini);
