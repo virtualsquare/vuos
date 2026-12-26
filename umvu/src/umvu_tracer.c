@@ -117,21 +117,26 @@ static void disable_vdso(pid_t tid) {
 	P_GETREGS_NODIE(tid, &regs);
 	umvu_peek_syscall(&regs, &sys_orig, PEEK_ARGS);
 	//printk("disable_vdso %d %llx\n", tid, sys_orig.stack_pointer);
+	/* if the memory of the tracee cannot be read, the scan stops:
+		 the loops end only when they find a zero */
 	string = -1;
 	/* argv */
 	for (addr = sys_orig.stack_pointer; string != 0; addr += sizeof(string)) {
-		umvu_peek_data(addr, &string, sizeof(string));
+		if (umvu_peek_data(addr, &string, sizeof(string)) < 0)
+			return;
 		//printk("env %llx\n", string);
 	}
 	string = -1;
 	/* environ */
 	for (; string != 0; addr += sizeof(string)) {
-		umvu_peek_data(addr, &string, sizeof(string));
+		if (umvu_peek_data(addr, &string, sizeof(string)) < 0)
+			return;
 		//printk("env %llx\n", key);
 	}
 	auxel.key = -1;
 	for (; auxel.key != 0; addr += sizeof(auxel)) {
-		umvu_peek_data(addr, &auxel, sizeof(auxel));
+		if (umvu_peek_data(addr, &auxel, sizeof(auxel)) < 0)
+			return;
 		//printk("env %llx %llx\n", auxel.key, auxel.value);
 		if (auxel.key == AT_SYSINFO_EHDR) {
 			auxel.value = 0;
