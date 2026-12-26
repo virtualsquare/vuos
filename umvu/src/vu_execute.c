@@ -64,9 +64,10 @@ void vw_NULL(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 static inline void set_extra (
 		struct syscall_extra_t *extra,
 		struct syscall_descriptor_t *sd,
-		char *(*getpath)(struct syscall_descriptor_t *sd, struct vu_stat *buf, uint8_t *need_rewrite)) {
+		char *(*getpath)(struct syscall_descriptor_t *sd, struct vu_stat *buf,
+			uint8_t *need_rewrite, uint8_t *trailing_slash)) {
 	extra->statbuf.st_mode = 0;
-	extra->path = getpath(sd, &extra->statbuf, &extra->path_rewrite);
+	extra->path = getpath(sd, &extra->statbuf, &extra->path_rewrite, &extra->path_trailing_slash);
 	extra->mpath = extra->path;
 	extra->path_errno = errno;
 	extra->nested = VU_NOT_NESTED;
@@ -116,7 +117,14 @@ void vu_syscall_execute(syscall_state_t state, struct syscall_descriptor_t *sd) 
 					if (vu_fs_is_chroot() || sd->extra->path_rewrite)
 						if (sd->syscall_number != __NR_execve && sd->syscall_number != __NR_execveat &&
 								!is_at_empty_syspath(sd))
-							rewrite_syspath(sd, sd->extra->path);
+						{
+							if (sd->extra->path_trailing_slash) {
+								/* the kernel checks the trailing slash, too (e.g. rename) */
+								char slashpath[strlen(sd->extra->path) + 2];
+								rewrite_syspath(sd, strcat(strcpy(slashpath, sd->extra->path), "/"));
+							} else
+								rewrite_syspath(sd, sd->extra->path);
+						}
 					tab_entry->wrapinf(ht, sd);
 					if ((sd->action & UMVU_CB_AFTER) == 0)
 						execute_cleanup(ht,sd);

@@ -20,6 +20,7 @@
 
 #include <fcntl.h>
 #include <unistd.h>
+#include <stdlib.h>
 #include <string.h>
 #include <limits.h>
 #include <canonicalize.h>
@@ -55,8 +56,14 @@ static inline int realpath_flags(int flags) {
 		(flags & (FOLLOWLINK | PERMIT_EMPTY_PATH));
 }
 
-/* get a pathname from a user space process and canonicalize it */
-char *get_path(int dirfd, syscall_arg_t addr, struct vu_stat *buf, int flags, uint8_t *need_rewrite, int nested) {
+/* get a pathname from a user space process and canonicalize it.
+	 Trailing slashes mean that the pathname must be a directory: they are
+	 removed (canonicalized paths have no trailing slash) and symbolic links
+	 are followed. If trailing_slash != NULL, *trailing_slash is set and the
+	 caller checks the file (see get_syspath), otherwise the file must be an
+	 existing directory (ENOTDIR or ENOENT) */
+char *get_path(int dirfd, syscall_arg_t addr, struct vu_stat *buf, int flags,
+		uint8_t *need_rewrite, uint8_t *trailing_slash, int nested) {
 	char pathbuf[nested ? 0 : PATH_MAX];
 	char *path;
 	struct vu_stat nullbuf[buf == NULL];
@@ -66,18 +73,40 @@ char *get_path(int dirfd, syscall_arg_t addr, struct vu_stat *buf, int flags, ui
 		.need_rewrite = 0,
 		.statbuf = (buf == NULL) ? nullbuf : buf};
 	char *ret_value;
+	size_t len;
+	uint8_t slash = 0;
 	if (nested)
 		path = (char *) addr;
 	else {
 		path = pathbuf;
 		umvu_peek_str(addr, path, PATH_MAX);
 	}
+	for (len = strlen(path); len > 1 && path[len - 1] == '/'; len--)
+		slash = 1;
+	if (slash) {
+		path = strndupa(path, len);
+		flags |= FOLLOWLINK;
+	}
 	ret_value = canon_realpath_dup(path, realpath_flags(flags), &realpath_arg);
-	printkdebug(p,"get_%spath %d %s->%s errno:%d epoch:0x%lx rewr:%d",
+	if (ret_value != NULL && slash && trailing_slash == NULL) {
+		mode_t mode = realpath_arg.statbuf->st_mode;
+		if (mode != 0 && !S_ISDIR(mode)) {
+			free(ret_value);
+			ret_value = NULL;
+			errno = ENOTDIR;
+		} else if (mode == 0) {
+			free(ret_value);
+			ret_value = NULL;
+			errno = ENOENT;
+		}
+	}
+	printkdebug(p,"get_%spath %d %s%s->%s errno:%d epoch:0x%lx rewr:%d",
 			nested ? "nested_" : "",
-			dirfd, path, ret_value, errno, get_vepoch(), realpath_arg.need_rewrite);
+			dirfd, path, slash ? "/" : "", ret_value, errno, get_vepoch(), realpath_arg.need_rewrite);
 	if (need_rewrite)
 		*need_rewrite = realpath_arg.need_rewrite;
+	if (trailing_slash)
+		*trailing_slash = slash;
 	return ret_value;
 }
 
@@ -158,13 +187,50 @@ int is_at_empty_syspath(struct syscall_descriptor_t *sd) {
 	return 0;
 }
 
+/* a pathname with trailing slashes must be a directory (as in Linux):
+	 open with O_CREAT fails with EISDIR, an existing file which is not a
+	 directory with ENOTDIR. If the file does not exist, only mkdir and rename
+	 (of a directory, see wi_rename) can create it, the others fail with ENOENT */
+static char *check_trailing_slash(int syscall_number, syscall_arg_t *args,
+		char *path, struct vu_stat *buf) {
+	int creat = 0;
+	if (path == NULL)
+		return NULL;
+	switch (syscall_number) {
+		case __NR_open: creat = args[1] & O_CREAT; break;
+		case __NR_openat: creat = args[2] & O_CREAT; break;
+		case __NR_creat: creat = 1; break;
+	}
+	if (creat)
+		errno = EISDIR;
+	else if (buf->st_mode != 0) {
+		if (S_ISDIR(buf->st_mode))
+			return path;
+		errno = ENOTDIR;
+	} else {
+		switch (syscall_number) {
+			case __NR_mkdir:
+			case __NR_mkdirat:
+			case __NR_rename:
+			case __NR_renameat:
+			case __NR_renameat2:
+				return path;
+		}
+		errno = ENOENT;
+	}
+	free(path);
+	return NULL;
+}
+
 /* get the pathname argument of a system call, canonicalize it. The return value is
 	 a dynamically allocated string */
-char *get_syspath(struct syscall_descriptor_t *sd, struct vu_stat *buf, uint8_t *need_rewrite) {
+char *get_syspath(struct syscall_descriptor_t *sd, struct vu_stat *buf,
+		uint8_t *need_rewrite, uint8_t *trailing_slash) {
 	int syscall_number = sd->syscall_number;
 	int patharg = vu_arch_table_patharg(syscall_number);
 	int dirfd = AT_FDCWD;
 
+	*trailing_slash = 0;
 	if (patharg < 0) {
 		errno = 0;
 		return NULL;
@@ -181,15 +247,20 @@ char *get_syspath(struct syscall_descriptor_t *sd, struct vu_stat *buf, uint8_t 
 			if (is_at_empty_path(syscall_number, sd->syscall_args))
 				flags |= PERMIT_EMPTY_PATH;
 		}
-		return get_path(dirfd, sd->syscall_args[patharg], buf, flags, need_rewrite, VU_NOT_NESTED);
+		char *path = get_path(dirfd, sd->syscall_args[patharg], buf, flags,
+				need_rewrite, trailing_slash, VU_NOT_NESTED);
+		return *trailing_slash ?
+			check_trailing_slash(syscall_number, sd->syscall_args, path, buf) : path;
 	}
 }
 
 /* get the pathname argument of a *nested* system call, canonicalize it. The return value is
 	 a dynamically allocated string */
-char *get_nested_syspath(int syscall_number, syscall_arg_t *args, struct vu_stat *buf, uint8_t *need_rewrite) {
+char *get_nested_syspath(int syscall_number, syscall_arg_t *args, struct vu_stat *buf,
+		uint8_t *need_rewrite, uint8_t *trailing_slash) {
 	int patharg = vu_arch_table_patharg(syscall_number);
 	int dirfd = AT_FDCWD;
+	*trailing_slash = 0;
 	if (patharg < 0) {
 		errno = 0;
 		return NULL;
@@ -206,16 +277,21 @@ char *get_nested_syspath(int syscall_number, syscall_arg_t *args, struct vu_stat
 			if (is_at_empty_path(syscall_number, args))
 				flags |= PERMIT_EMPTY_PATH;
 		}
-		return get_path(dirfd, args[patharg], buf, flags, need_rewrite, VU_NESTED);
+		char *path = get_path(dirfd, args[patharg], buf, flags,
+				need_rewrite, trailing_slash, VU_NESTED);
+		return *trailing_slash ?
+			check_trailing_slash(syscall_number, args, path, buf) : path;
 	}
 }
 
 /* get the pathname argument of a *virtual* system call, canonicalize it. The return value is
 	 a dynamically allocated string */
-char *get_vsyspath(struct syscall_descriptor_t *sd, struct vu_stat *buf, uint8_t *need_rewrite) {
+char *get_vsyspath(struct syscall_descriptor_t *sd, struct vu_stat *buf,
+		uint8_t *need_rewrite, uint8_t *trailing_slash) {
 	int syscall_number = -sd->syscall_number;
 	int patharg = vvu_arch_table_patharg(syscall_number);
 	int dirfd = AT_FDCWD;
+	*trailing_slash = 0;
 	if (patharg < 0) {
 		errno = 0;
 		return NULL;
@@ -224,7 +300,10 @@ char *get_vsyspath(struct syscall_descriptor_t *sd, struct vu_stat *buf, uint8_t
 		int type = vvu_arch_table_type(syscall_number);
 		if (type & ARCH_TYPE_SYMLINK_NOFOLLOW)
 			flags &= ~FOLLOWLINK;
-		return get_path(dirfd, sd->syscall_args[patharg], buf, flags, need_rewrite, VU_NOT_NESTED);
+		/* virtual system calls: a pathname with trailing slashes must be
+			 an existing directory */
+		return get_path(dirfd, sd->syscall_args[patharg], buf, flags,
+				need_rewrite, NULL, VU_NOT_NESTED);
 	}
 }
 

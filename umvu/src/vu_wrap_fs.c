@@ -647,7 +647,7 @@ static void rewrite_oldpath(struct syscall_descriptor_t *sd, int dirfd, int olda
 	uint8_t need_rewrite = 0;
 	struct vuht_entry_t *htold;
 	epoch_t e = set_vepoch(sd->extra->epoch);
-	char *oldpath = get_path(dirfd, sd->syscall_args[oldarg], NULL, flags, &need_rewrite, VU_NOT_NESTED);
+	char *oldpath = get_path(dirfd, sd->syscall_args[oldarg], NULL, flags, &need_rewrite, NULL, VU_NOT_NESTED);
 	if (oldpath == NULL) {
 		set_vepoch(e);
 		return;
@@ -714,7 +714,7 @@ void wi_link(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		}
 		e = set_vepoch(sd->extra->epoch);
 		/* old/src path must be canonicalized */
-		oldpath = get_path(dirfd, oldaddr, NULL, pathflags, NULL, nested);
+		oldpath = get_path(dirfd, oldaddr, NULL, pathflags, NULL, NULL, nested);
 		if (oldpath == NULL) {
 			sd->ret_value = -errno;
 			set_vepoch(e);
@@ -817,7 +817,7 @@ void wi_rename(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		}
 		e = set_vepoch(sd->extra->epoch);
 		/* old/src path must be canonicalized */
-		oldpath = get_path(dirfd, oldaddr, &oldstat, 0, NULL, nested);
+		oldpath = get_path(dirfd, oldaddr, &oldstat, 0, NULL, NULL, nested);
 		if (oldpath == NULL) {
 			sd->ret_value = -errno;
 			set_vepoch(e);
@@ -847,6 +847,13 @@ void wi_rename(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		if ((flags & RENAME_EXCHANGE) && sd->extra->statbuf.st_mode == 0) {
 			xfree(oldpath);
 			sd->ret_value = -ENOENT;
+			return;
+		}
+		/* newpath has trailing slashes: oldpath must be a directory */
+		if (sd->extra->path_trailing_slash && !(flags & RENAME_EXCHANGE) &&
+				!S_ISDIR(oldstat.st_mode)) {
+			xfree(oldpath);
+			sd->ret_value = -ENOTDIR;
 			return;
 		}
 		/* a directory cannot be moved into its own subtree, nor can a

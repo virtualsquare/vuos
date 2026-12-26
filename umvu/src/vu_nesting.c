@@ -68,7 +68,8 @@ static long int capture_nested_syscall(long int syscall_number, ...) {
 	sd.action = DOIT;
 	sd.ret_value = 0;
 	extra.statbuf.st_mode = 0;
-	extra.path = get_nested_syspath(syscall_number, sd.syscall_args, &extra.statbuf, &extra.path_rewrite);
+	extra.path = get_nested_syspath(syscall_number, sd.syscall_args, &extra.statbuf,
+			&extra.path_rewrite, &extra.path_trailing_slash);
 	extra.mpath = extra.path;
 	extra.path_errno = errno;
 	extra.nested = VU_NESTED;
