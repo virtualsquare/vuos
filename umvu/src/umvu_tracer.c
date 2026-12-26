@@ -321,8 +321,10 @@ static int umvu_trace_legacy(pid_t tracee_tid)
 					/* if a thread which is not the thread group leader performs
 					 * an execve() its tid become equal to the thread group leader,
 					 * we must update tracee_tid otherwise a execve could be mistaken for
-					 * a clone() */
+					 * a clone(). The tid used to access the memory of the tracee
+					 * (umvu_peekpoke) must be updated, too. */
 					tracee_tid = sig_tid;
+					umvu_settid(tracee_tid);
 					disable_vdso(tracee_tid);
 					vu_inheritance_call(INH_EXEC, NULL, NULL);
 					//printf("exec %d\n", tracee_tid);
@@ -490,8 +492,10 @@ static int umvu_trace_seccomp(pid_t tracee_tid)
 					/* if a thread which is not the thread group leader performs
 					 * an execve() its tid become equal to the thread group leader,
 					 * we must update tracee_tid otherwise a execve could be mistaken for
-					 * a clone() */
+					 * a clone(). The tid used to access the memory of the tracee
+					 * (umvu_peekpoke) must be updated, too. */
 					tracee_tid = sig_tid;
+					umvu_settid(tracee_tid);
 					disable_vdso(tracee_tid);
 					vu_inheritance_call(INH_EXEC, NULL, NULL);
 					P_CONT(sig_tid, 0L);
