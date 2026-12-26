@@ -24,6 +24,7 @@
 #include <limits.h>
 #include <string.h>
 #include <sys/syscall.h>
+#include <fcntl.h>
 #include <sys/ioctl.h>
 
 #include <linux_32_64.h>
@@ -46,7 +47,24 @@
 	 the call of module's ioctl should be in the "during" phase,
 	 sending a PTRACE_INTERRUPT when done, and
 	 the results must be stored in the "out" phase */
+/* FIOCLEX and FIONCLEX are equivalent to fcntl F_SETFD:
+	 they are managed by umvu (fd table), not by the modules */
+static inline int fioclex_fdflags(unsigned long request) {
+	return request == FIOCLEX ? FD_CLOEXEC : 0;
+}
+
 void wi_ioctl(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
+	unsigned long request = sd->syscall_args[1];
+	switch (request) {
+		case FIOCLEX:
+		case FIONCLEX:
+			/* virtual fd: the kernel sets the flag of the placeholder fd, too */
+			if (ht)
+				vu_fd_set_fdflags(sd->syscall_args[0], sd->extra->nested, fioclex_fdflags(request));
+			else
+				sd->action = DOIT_CB_AFTER;
+			return;
+	}
 	if (ht) {
 		/* standard args */
 		int nested = sd->extra->nested;
@@ -91,3 +109,17 @@ void wi_ioctl(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	}
 }
 
+void wo_ioctl(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
+	int fd = sd->syscall_args[0];
+	unsigned long request = sd->syscall_args[1];
+	int ret_value = sd->orig_ret_value;
+	if (ret_value >= 0) {
+		switch (request) {
+			case FIOCLEX:
+			case FIONCLEX:
+				vu_fd_set_fdflags(fd, sd->extra->nested, fioclex_fdflags(request));
+				break;
+		}
+	}
+	sd->ret_value = ret_value;
+}
