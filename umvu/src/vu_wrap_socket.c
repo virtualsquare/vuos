@@ -77,7 +77,7 @@ void wi_socket(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 		}
 		if (type & SOCK_CLOEXEC)
 			flags |= O_CLOEXEC;
-		if (type & SOCK_CLOEXEC)
+		if (type & SOCK_NONBLOCK)
 			flags |= O_NONBLOCK;
 		sd->action = SKIPIT;
 		ret_value = service_syscall(ht, __VU_socket)(domain, type, protocol, &private);
@@ -90,7 +90,7 @@ void wi_socket(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 			sd->extra->statbuf.st_mode = (sd->extra->statbuf.st_mode & ~S_IFMT) | S_IFSOCK;
 			sd->extra->statbuf.st_dev = 0;
 			sd->extra->statbuf.st_ino = ret_value;
-			fnode = vu_fnode_create(ht, sd->extra->path, &sd->extra->statbuf, 0, ret_value, private);
+			fnode = vu_fnode_create(ht, sd->extra->path, &sd->extra->statbuf, flags, ret_value, private);
 			vuht_pick_again(ht);
 			if (nested) {
 				/* do not use DOIT_CB_AFTER: open must be real, not further virtualized */
@@ -250,7 +250,7 @@ void wi_accept4(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 			flags = sd->syscall_args[3];
 		if (flags & SOCK_CLOEXEC)
 			fflags |= O_CLOEXEC;
-		if (flags & SOCK_CLOEXEC)
+		if (flags & SOCK_NONBLOCK)
 			fflags |= O_NONBLOCK;
 		sd->action = SKIPIT;
 		ret_value = service_syscall(ht, __VU_accept4)(sfd, addr, addrlen, flags, private, &private);
