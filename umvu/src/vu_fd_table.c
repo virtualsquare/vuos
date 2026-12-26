@@ -455,6 +455,9 @@ static void *vu_fd_tracer_upcall(inheritance_state_t state, void *ioarg, void *a
 			vu_fd = ioarg;
 			break;
 		case INH_EXEC:
+			/* as in the kernel: a shared fd table is unshared before closing
+				 the O_CLOEXEC fds (e.g. clone with CLONE_FILES of a process) */
+			vu_fd_unshare();
 			vu_fd_close_on_exec();
 			break;
 		case INH_TERMINATE:
