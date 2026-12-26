@@ -32,6 +32,7 @@
 #include <vu_log.h>
 #include <vu_tmpdir.h>
 #include <vu_vnode.h>
+#include <vu_initfini.h>
 
 struct vu_vnode_t {
 	pthread_mutex_t mutex;
@@ -178,7 +179,20 @@ off_t vu_vnode_getset_size(struct vuht_entry_t *ht, ino_t dev, ino_t inode, off_
 	return ret_value;
 }
 
+/* at termination (e.g. umvu killed by a signal) the vnodes of the files
+	 still open are not closed: remove their tmp files, so that the tmpdir can
+	 be removed, too. No lock: vu_fini may run in a signal handler */
+static void vnode_fini(void) {
+	int i;
+	struct vu_vnode_t *scan;
+	for (i = 0; i < VU_VNODE_HASH_SIZE; i++)
+		for (scan = vnode_hash[i]; scan != NULL; scan = scan->next)
+			if (scan->vpath)
+				r_unlink(scan->vpath);
+}
+
 __attribute__((constructor))
 	static void init(void) {
 		debug_set_name(v, "VNODE");
+		vu_destructor_register(vnode_fini);
 	}
