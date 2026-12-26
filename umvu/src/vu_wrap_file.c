@@ -851,12 +851,14 @@ void wi_fcntl(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 				{
 					int flags = sd->syscall_args[2];
 					ret_value = service_syscall(ht, __VU_fcntl)(sfd, F_SETFL, flags, private);
-					if (ret_value < 0) {
+					/* if the module does not implement fcntl, umvu records the flags */
+					if (ret_value < 0 && errno != ENOSYS)
 						sd->ret_value = -errno;
-					} else {
-						sd->ret_value = ret_value;
+					else {
+						sd->ret_value = 0;
 						vu_fd_set_flflags(fd, nested, flags);
 					}
+					sd->action = SKIPIT;
 				}
 				return;
 		}
