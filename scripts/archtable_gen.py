@@ -39,6 +39,18 @@ with open(sys.argv[1]) as f:
 						if len(sys_arg) > 1:
 							vu_sysargs[sys_arg[0].strip()] = sys_arg[1].strip()
 				
+# consistency checks (see umvu/include/arch_table.h):
+# bit 4 of T (no follow with trailing slashes) requires bit 1 (no follow), K is 0, 1 or 2
+for name, args in list(vu_sysargs.items()) + list(vvu_sysargs.items()):
+	t = (int(args, 8) >> 6) & 0o7
+	k = int(args, 8) >> 12
+	if (t & 4) and not (t & 1):
+		print(f"{sys.argv[0]}: {name}/{args}: T=4 requires T=1", file=sys.stderr)
+		sys.exit(1)
+	if k > 2:
+		print(f"{sys.argv[0]}: {name}/{args}: unknown flags kind K={k}", file=sys.stderr)
+		sys.exit(1)
+
 # Parse and output
 footer = "};\n"
 print ('''#include <syscall_defs.h>
@@ -52,14 +64,14 @@ for syscall in sorted(vu_syscalls):
 	print("\t#endif")
 print(footer);
 
-print('const uint8_t vu_arch_args[SYSCALL_NR_OVERESTIMATION] = {')
+print('const uint16_t vu_arch_args[SYSCALL_NR_OVERESTIMATION] = {')
 for syscall in sorted(vu_sysargs):
 	print(f"\t#ifdef __NR_{syscall}")
 	print(f"\t\t[__NR_{syscall}] = 0{vu_sysargs[syscall]},")
 	print("\t#endif")
 print(footer);
 
-print('''const uint8_t vvu_arch_args[VVU_NR_SYSCALLS] = {
+print('''const uint16_t vvu_arch_args[VVU_NR_SYSCALLS] = {
 \t[0] = 0,''')
 for syscall in sorted(vvu_sysargs):
 	print(f"\t[-__VVU_{syscall}] = 0{vvu_sysargs[syscall]},")

@@ -111,64 +111,25 @@ char *get_path(int dirfd, syscall_arg_t addr, struct vu_stat *buf, int flags,
 	return ret_value;
 }
 
-/* special case (type == 3) in vu_arch_table.
- * ARCH_TYPE_SYMLINK_NOFOLLOW can be set on or off depending on a specific flag */
-int path_check_exceptions(int syscall_number, syscall_arg_t *args) {
-	int nargs = vu_arch_table_nargs(syscall_number);
-	switch (syscall_number) {
-		case __NR_openat:
-			return (args[2] & O_NOFOLLOW) ? 3 : 2;
-		case __NR_open:
-			return (args[1] & O_NOFOLLOW) ? 1 : 0;
-		case __NR_umount2:
-			return (args[1] & UMOUNT_NOFOLLOW) ? 1 : 0;
-		case __NR_unlinkat:
-		case __NR_readlinkat:
-			return 3;
-		/* the final symlink of the path of a new file (or the new path of
-		 * link and rename) is never followed (EEXIST, or rename replaces it) */
-		case __NR_mkdirat:
-		case __NR_mknodat:
-		case __NR_symlinkat:
-		case __NR_linkat:
-		case __NR_renameat:
-		case __NR_renameat2:
-			return 3;
-		case __NR_statx:
-			return (args[2] & AT_SYMLINK_NOFOLLOW) ? 3 : 2;
-		default:
-			return (args[nargs-1] & AT_SYMLINK_NOFOLLOW) ? 3 : 2;
-	}
+/* the type of the system call (see arch_table.h):
+	 the flags argument (if any) can set ARCH_TYPE_SYMLINK_NOFOLLOW */
+static int path_type(int syscall_number, syscall_arg_t *args) {
+	static const syscall_arg_t nofollow_flag[] = {
+		[ARCH_FLAGS_AT] = AT_SYMLINK_NOFOLLOW,
+		[ARCH_FLAGS_OPEN] = O_NOFOLLOW,
+		[ARCH_FLAGS_UMOUNT] = UMOUNT_NOFOLLOW};
+	int type = vu_arch_table_type(syscall_number);
+	int flagsarg = vu_arch_table_flagsarg(syscall_number);
+	if (flagsarg >= 0 && (args[flagsarg] & nofollow_flag[vu_arch_table_flagskind(syscall_number)]))
+		type |= ARCH_TYPE_SYMLINK_NOFOLLOW;
+	return type;
 }
 
-/* Some at- syscalls support AT_EMPTY_PATH flags.
-	 If the path is empty these system calls operate on the dirfd file */
+/* AT_EMPTY_PATH: if the path is empty the system call operates on the dirfd file */
 static inline int is_at_empty_path(int syscall_number, syscall_arg_t *args) {
-	int nargs = vu_arch_table_nargs(syscall_number);
-	/* only system calls of type 3 have a flags argument
-		 (e.g. for mkdirat or renameat the last argument is a mode or a pathname) */
-	if (vu_arch_table_type(syscall_number) != 3)
-		return 0;
-	switch (syscall_number) {
-		case __NR_openat:
-		case __NR_open:
-		case __NR_umount2:
-		case __NR_unlinkat:
-		case __NR_readlinkat:
-		case __NR_mkdirat:
-		case __NR_mknodat:
-		case __NR_symlinkat:
-		case __NR_renameat:
-		case __NR_renameat2:
-			return 0;
-		case __NR_linkat:
-			/* AT_EMPTY_PATH refers to oldpath (see wi_link), not to newpath */
-			return 0;
-		case __NR_statx:
-			return (args[2] & AT_EMPTY_PATH);
-		default:
-			return (args[nargs-1] & AT_EMPTY_PATH);
-	}
+	int flagsarg = vu_arch_table_flagsarg(syscall_number);
+	return flagsarg >= 0 && vu_arch_table_flagskind(syscall_number) == ARCH_FLAGS_AT &&
+		(args[flagsarg] & AT_EMPTY_PATH);
 }
 
 /* AT_EMPTY_PATH is set and the pathname argument is an empty string:
@@ -178,38 +139,12 @@ int is_at_empty_syspath(struct syscall_descriptor_t *sd) {
 	int patharg = vu_arch_table_patharg(syscall_number);
 	if (patharg >= 0) {
 		int type = vu_arch_table_type(syscall_number);
-		if (type == 3)
-			type = path_check_exceptions(syscall_number, sd->syscall_args);
 		if ((type & ARCH_TYPE_IS_AT) && is_at_empty_path(syscall_number, sd->syscall_args)) {
 			char firstchar;
 			return umvu_peek_data(sd->syscall_args[patharg + 1], &firstchar, 1) == 0 && firstchar == 0;
 		}
 	}
 	return 0;
-}
-
-/* system calls on the name of a file in its directory: as in Linux,
-	 a symbolic link followed by trailing slashes is not followed */
-static int trailing_slash_nofollow(int syscall_number) {
-	switch (syscall_number) {
-		case __NR_mkdir:
-		case __NR_mkdirat:
-		case __NR_mknod:
-		case __NR_mknodat:
-		case __NR_symlink:
-		case __NR_symlinkat:
-		case __NR_link:
-		case __NR_linkat:
-		case __NR_unlink:
-		case __NR_unlinkat:
-		case __NR_rmdir:
-		case __NR_rename:
-		case __NR_renameat:
-		case __NR_renameat2:
-			return TRAILING_SLASH_NOFOLLOW;
-		default:
-			return 0;
-	}
 }
 
 /* a pathname with trailing slashes must be a directory (as in Linux):
@@ -271,19 +206,18 @@ char *get_syspath(struct syscall_descriptor_t *sd, struct vu_stat *buf,
 		return NULL;
 	} else {
 		int flags = FOLLOWLINK;
-		int type = vu_arch_table_type(syscall_number);
-		if (type == 3)
-			type = path_check_exceptions(syscall_number, sd->syscall_args);
+		int type = path_type(syscall_number, sd->syscall_args);
 		if (type & ARCH_TYPE_SYMLINK_NOFOLLOW)
 			flags &= ~FOLLOWLINK;
+		if (type & ARCH_TYPE_SLASH_NOFOLLOW)
+			flags |= TRAILING_SLASH_NOFOLLOW;
 		if (type & ARCH_TYPE_IS_AT) {
 			dirfd = sd->syscall_args[patharg];
 			patharg++;
 			if (is_at_empty_path(syscall_number, sd->syscall_args))
 				flags |= PERMIT_EMPTY_PATH;
 		}
-		char *path = get_path(dirfd, sd->syscall_args[patharg], buf,
-				flags | trailing_slash_nofollow(syscall_number),
+		char *path = get_path(dirfd, sd->syscall_args[patharg], buf, flags,
 				need_rewrite, trailing_slash, VU_NOT_NESTED);
 		return *trailing_slash ?
 			check_trailing_slash(syscall_number, sd->syscall_args, path, buf) : path;
@@ -302,19 +236,18 @@ char *get_nested_syspath(int syscall_number, syscall_arg_t *args, struct vu_stat
 		return NULL;
 	} else {
 		int flags = FOLLOWLINK;
-		int type = vu_arch_table_type(syscall_number);
-		if (type == 3)
-			type = path_check_exceptions(syscall_number, args);
+		int type = path_type(syscall_number, args);
 		if (type & ARCH_TYPE_SYMLINK_NOFOLLOW)
 			flags &= ~FOLLOWLINK;
+		if (type & ARCH_TYPE_SLASH_NOFOLLOW)
+			flags |= TRAILING_SLASH_NOFOLLOW;
 		if (type & ARCH_TYPE_IS_AT) {
 			dirfd = args[patharg];
 			patharg++;
 			if (is_at_empty_path(syscall_number, args))
 				flags |= PERMIT_EMPTY_PATH;
 		}
-		char *path = get_path(dirfd, args[patharg], buf,
-				flags | trailing_slash_nofollow(syscall_number),
+		char *path = get_path(dirfd, args[patharg], buf, flags,
 				need_rewrite, trailing_slash, VU_NESTED);
 		return *trailing_slash ?
 			check_trailing_slash(syscall_number, args, path, buf) : path;
@@ -352,8 +285,6 @@ void rewrite_syspath(struct syscall_descriptor_t *sd, char *newpath) {
 
 	if (patharg >= 0) {
 		int type = vu_arch_table_type(syscall_number);
-		if (type == 3)
-			type = path_check_exceptions(syscall_number, sd->syscall_args);
 		if (type & ARCH_TYPE_IS_AT)
 			patharg++;
 		rewrite_syspath_arg(sd, patharg, newpath);
