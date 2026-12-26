@@ -25,6 +25,7 @@
 #include<getopt.h>
 #include<sys/mount.h>
 #include<errno.h>
+#include<sys/wait.h>
 #include<limits.h>
 #include<stropt.h>
 #include<vulib.h>
@@ -184,6 +185,44 @@ static void mount_error(const char *progname, const char *filesystemtype, int er
 		fprintf(stderr, "%s: %s\n", progname, strerror(err));
 }
 
+/* file system type module.program: the service of the module is provided by
+	 a program which mounts by itself, e.g. -t fuse.fuse2fs: the FUSE daemon
+	 fuse2fs mounts using the virtual /dev/fuse of the module fuse.
+	 vumount runs: program source target [-o options] */
+static int mount_program(const char *progname, const char *filesystemtype,
+		const char *program, const char *source, const char *target, char *options) {
+	char modname[NAME_MAX + 1];
+	pid_t pid;
+	int status;
+	if (*program == 0 || strchr(program, '/') != NULL) {
+		fprintf(stderr, "%s: invalid program name in file system type %s\n", progname, filesystemtype);
+		return 1;
+	}
+	/* not in VUOS or the module is not loaded: the program would fail */
+	if (mount_hint(filesystemtype, modname, sizeof(modname)) != 0) {
+		mount_error(progname, filesystemtype, ENOSYS);
+		return 1;
+	}
+	if ((pid = fork()) < 0) {
+		perror(progname);
+		return 1;
+	}
+	if (pid == 0) {
+		char *argv[] = {(char *) program, (char *) source, (char *) target, "-o", options, NULL};
+		if (options == NULL)
+			argv[3] = NULL;
+		execvp(program, argv);
+		fprintf(stderr, "%s: %s: %s\n", progname, program,
+				errno == ENOENT ? "command not found" : strerror(errno));
+		_exit(1);
+	}
+	if (waitpid(pid, &status, 0) < 0) {
+		perror(progname);
+		return 1;
+	}
+	return (WIFEXITED(status) && WEXITSTATUS(status) == 0) ? 0 : 1;
+}
+
 int main(int argc, char *argv[])
 {
 	char *progname = basename(argv[0]);
@@ -192,6 +231,9 @@ int main(int argc, char *argv[])
 	char *filesystemtype = DEFAULT_FILESYSTEMTYPE;
 	char *options = default_options;
 	unsigned long mountflags = DEFAULT_MOUNTFLAGS;
+	char *useroptions = NULL;
+	char *rwopt = NULL;
+	char *program;
 
 	int c;
 	static char *short_options = "ht:o:rwBMR";
@@ -219,13 +261,15 @@ int main(int argc, char *argv[])
 				filesystemtype = optarg;
 				break;
 			case 'o':
-				options = optarg;
+				options = useroptions = optarg;
 				break;
 			case 'r':
 				opt2flag("ro", &mountflags);
+				rwopt = "ro";
 				break;
 			case 'w':
 				opt2flag("rw", &mountflags);
+				rwopt = "rw";
 				break;
 			case 'B':
 				opt2flag("bind", &mountflags);
@@ -247,6 +291,15 @@ int main(int argc, char *argv[])
 
 	source = argv[optind];
 	target = argv[optind + 1];
+
+	if ((program = strchr(filesystemtype, '.')) != NULL) {
+		/* the options for the program: those of -o, plus ro/rw for -r/-w */
+		char *programopts = useroptions;
+		if (rwopt != NULL && asprintf(&programopts, "%s%s%s", useroptions ? useroptions : "",
+					useroptions ? "," : "", rwopt) < 0)
+			programopts = useroptions;
+		return mount_program(progname, filesystemtype, program + 1, source, target, programopts);
+	}
 
 	options = parse_options(options, &mountflags);
 
