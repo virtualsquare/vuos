@@ -111,11 +111,12 @@ int vu_fuse_mount(const char *source, const char *target,
 	struct vuht_entry_t *fdht;
 	struct fusemount_t *fusemount;
 
+	/* as in the kernel: the option fd= must be an open /dev/fuse */
 	if (data == NULL || (fd = parse_mount_fd(data)) < 0 ||
 			((fdht = vu_mod_fd_get_ht(fd)) != devfuse_ht) ||
 			(vu_mod_fd_get_sfd(fd, (void **) &fusemount) < 0) ||
 			fusemount == NULL)
-		return errno = EFAULT, -1;
+		return errno = EINVAL, -1;
 
 	if (fusemount->ht != NULL)
 		return errno = EBUSY, -1;
