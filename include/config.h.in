@@ -5,6 +5,9 @@
 
 #define MODULES_INSTALL_PATH "@MODULES_INSTALL_PATH@"
 
+/* user modules: this path is prefixed with $HOME */
+#define USER_MODULES_PATH "/.vu/modules"
+
 #define VURC "vurc"
 
 #define ETC_VURC "@CONFIGURATION_DIR_PATH@/" VURC

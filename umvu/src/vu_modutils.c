@@ -46,8 +46,6 @@ long sys_enosys(void)
 	return -1;
 }
 
-/* This will be prefixed with getent("$HOME") */
-#define USER_MODULES_PATH "/.vu/modules"
 #define MODULES_EXT ".so"
 
 static inline char *gethomedir(void) {
