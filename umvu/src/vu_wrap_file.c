@@ -807,6 +807,17 @@ void wo_dup3(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
  *    closes the files when apporpriate on execs.
  *  - F_[GS]ETFL, request forwarded to the module
  *  - F_DUP*, it is similar to dup/dup2/dup3 here above */
+/* F_SETFL on a virtual fd (fcntl, ioctl FIONBIO and FIOASYNC).
+	 if the module does not implement fcntl, umvu records the flags */
+int vu_wrap_setfl(struct vuht_entry_t *ht, int fd, int nested, int flags) {
+	void *private = NULL;
+	int sfd = vu_fd_get_sfd(fd, &private, nested);
+	if (service_syscall(ht, __VU_fcntl)(sfd, F_SETFL, flags, private) < 0 && errno != ENOSYS)
+		return -errno;
+	vu_fd_set_flflags(fd, nested, flags);
+	return 0;
+}
+
 void wi_fcntl(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	int nested = sd->extra->nested;
 	int fd = sd->syscall_args[0];
@@ -848,18 +859,8 @@ void wi_fcntl(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 				sd->action = SKIPIT;
 				return;
 			case F_SETFL:
-				{
-					int flags = sd->syscall_args[2];
-					ret_value = service_syscall(ht, __VU_fcntl)(sfd, F_SETFL, flags, private);
-					/* if the module does not implement fcntl, umvu records the flags */
-					if (ret_value < 0 && errno != ENOSYS)
-						sd->ret_value = -errno;
-					else {
-						sd->ret_value = 0;
-						vu_fd_set_flflags(fd, nested, flags);
-					}
-					sd->action = SKIPIT;
-				}
+				sd->ret_value = vu_wrap_setfl(ht, fd, nested, sd->syscall_args[2]);
+				sd->action = SKIPIT;
 				return;
 		}
 	} else {

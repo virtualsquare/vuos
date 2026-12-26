@@ -157,4 +157,9 @@ __attribute__((always_inline))
 		(sd)->ret_value = -ENOSYS; \
 		return; \
 	} while(0)
+/* F_SETFL on a virtual fd (fcntl, ioctl FIONBIO and FIOASYNC):
+	 it returns 0 or -errno */
+struct vuht_entry_t;
+int vu_wrap_setfl(struct vuht_entry_t *ht, int fd, int nested, int flags);
+
 #endif

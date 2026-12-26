@@ -53,15 +53,48 @@ static inline int fioclex_fdflags(unsigned long request) {
 	return request == FIOCLEX ? FD_CLOEXEC : 0;
 }
 
+/* FIONBIO and FIOASYNC set/clear O_NONBLOCK and O_ASYNC: umvu converts
+	 them to fcntl F_SETFL for the modules */
+static int fionbio_flflags(unsigned long request, int flags, int on) {
+	int flag = request == FIONBIO ? O_NONBLOCK : O_ASYNC;
+	return on ? flags | flag : flags & ~flag;
+}
+
+/* the argument of FIONBIO and FIOASYNC is the address of an int */
+static int ioctl_int_arg(struct syscall_descriptor_t *sd, int *value) {
+	uintptr_t addr = sd->syscall_args[2];
+	if (addr == 0)
+		return -EFAULT;
+	if (sd->extra->nested)
+		*value = *(int *) addr;
+	else if (umvu_peek_data(addr, value, sizeof(*value)) < 0)
+		return -EFAULT;
+	return 0;
+}
+
 void wi_ioctl(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
+	int fd = sd->syscall_args[0];
 	unsigned long request = sd->syscall_args[1];
+	int nested = sd->extra->nested;
 	switch (request) {
 		case FIOCLEX:
 		case FIONCLEX:
 			/* virtual fd: the kernel sets the flag of the placeholder fd, too */
 			if (ht)
-				vu_fd_set_fdflags(sd->syscall_args[0], sd->extra->nested, fioclex_fdflags(request));
+				vu_fd_set_fdflags(fd, nested, fioclex_fdflags(request));
 			else
+				sd->action = DOIT_CB_AFTER;
+			return;
+		case FIONBIO:
+		case FIOASYNC:
+			if (ht) {
+				int on;
+				sd->action = SKIPIT;
+				sd->ret_value = ioctl_int_arg(sd, &on);
+				if (sd->ret_value == 0)
+					sd->ret_value = vu_wrap_setfl(ht, fd, nested,
+							fionbio_flflags(request, vu_fd_get_flflags(fd, nested), on));
+			} else
 				sd->action = DOIT_CB_AFTER;
 			return;
 	}
@@ -112,12 +145,22 @@ void wi_ioctl(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 void wo_ioctl(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	int fd = sd->syscall_args[0];
 	unsigned long request = sd->syscall_args[1];
+	int nested = sd->extra->nested;
 	int ret_value = sd->orig_ret_value;
 	if (ret_value >= 0) {
 		switch (request) {
 			case FIOCLEX:
 			case FIONCLEX:
-				vu_fd_set_fdflags(fd, sd->extra->nested, fioclex_fdflags(request));
+				vu_fd_set_fdflags(fd, nested, fioclex_fdflags(request));
+				break;
+			case FIONBIO:
+			case FIOASYNC:
+				{
+					int on;
+					int flags = vu_fd_get_flflags(fd, nested);
+					if (flags != -1 && ioctl_int_arg(sd, &on) == 0)
+						vu_fd_set_flflags(fd, nested, fionbio_flflags(request, flags, on));
+				}
 				break;
 		}
 	}
