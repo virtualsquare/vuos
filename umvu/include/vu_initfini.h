@@ -3,7 +3,8 @@
 
 /* hypervisor constructors/destructors.
 	 vu_init calls all the upcalls registered by vu_constructor_register.
-	 vu_fini calls all the upcalls registered by vu_destructor_register.
+	 vu_fini calls all the upcalls registered by vu_destructor_register,
+	 in reverse order of registration (as atexit).
 
 	 umvu_main calls vu_init just before starting the tracer and vu_fini
 	 as soon as the tracer terminates.

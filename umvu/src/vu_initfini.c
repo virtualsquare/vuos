@@ -34,7 +34,6 @@ struct voidfun_elem_t {
 static struct voidfun_elem_t *constructor_list_h = NULL;
 static struct voidfun_elem_t *constructor_list_t = NULL;
 static struct voidfun_elem_t *destructor_list_h = NULL;
-static struct voidfun_elem_t *destructor_list_t = NULL;
 
 static struct voidfun_elem_t *umvu_voidfun_list_new(voidfun_t upcall) {
 	struct voidfun_elem_t *new = malloc(sizeof(struct voidfun_elem_t));
@@ -53,13 +52,11 @@ void vu_constructor_register(voidfun_t upcall) {
 	constructor_list_t = new;
 }
 
+/* destructors run in reverse order of registration (as atexit) */
 void vu_destructor_register(voidfun_t upcall) {
 	struct voidfun_elem_t *new = umvu_voidfun_list_new(upcall);
-	if (destructor_list_t == NULL)
-		destructor_list_h = new;
-	else
-		destructor_list_t->next = new;
-	destructor_list_t = new;
+	new->next = destructor_list_h;
+	destructor_list_h = new;
 }
 
 static void umvu_voidfun_list_run(struct voidfun_elem_t *list) {
