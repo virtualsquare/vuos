@@ -66,8 +66,11 @@ void vu_fnode_set_unlink_tmpfile_upcall(unlink_tmpfile_upcall_t unlink_tmpfile_u
 	vu_fnode_unlink_tmpfile_upcall = unlink_tmpfile_upcall;
 }
 
-struct vu_fnode_t *vu_fnode_create(
+/* vnode_ht is the ht of the vnode: it differs from ht for the f-nodes of
+	 virtual FIFOs (see vu_fnode_create_fifo) */
+static struct vu_fnode_t *fnode_create(
 		struct vuht_entry_t *ht,
+		struct vuht_entry_t *vnode_ht,
 		const char *path,
 		struct vu_stat *stat,
 		int flags,
@@ -78,7 +81,7 @@ struct vu_fnode_t *vu_fnode_create(
 	fnode->ht = ht;
 	fnode->path = xstrdup(path);
 	if (stat != NULL) {
-		fnode->vnode = vu_vnode_open(ht, stat->st_dev, stat->st_ino, stat->st_size,
+		fnode->vnode = vu_vnode_open(vnode_ht, stat->st_dev, stat->st_ino, stat->st_size,
 				!!(flags & O_TRUNC));
 		fnode->mode = stat->st_mode;
 	} else {
@@ -94,6 +97,23 @@ struct vu_fnode_t *vu_fnode_create(
 
 	pthread_rwlock_init(&fnode->lock, NULL);
 	return fnode;
+}
+
+struct vu_fnode_t *vu_fnode_create(
+		struct vuht_entry_t *ht,
+		const char *path,
+		struct vu_stat *stat,
+		int flags,
+		int sfd,
+		void *private) {
+	return fnode_create(ht, ht, path, stat, flags, sfd, private);
+}
+
+struct vu_fnode_t *vu_fnode_create_fifo(
+		struct vuht_entry_t *ht,
+		const char *path,
+		struct vu_stat *stat) {
+	return fnode_create(NULL, ht, path, stat, 0, -1, NULL);
 }
 
 static int null_close_upcall(struct vuht_entry_t *ht, int sfd, void *private) {

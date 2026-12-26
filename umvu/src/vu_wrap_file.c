@@ -46,6 +46,7 @@
 #include <vu_wrap_rw_multiplex.h>
 #include <vu_wrapper_utils.h>
 #include <vu_slow_calls.h>
+#include <vu_access_emu.h>
 
 #ifndef PIDFD_THREAD
 #define PIDFD_THREAD O_EXCL
@@ -101,6 +102,57 @@ static int opath_open(struct syscall_descriptor_t *sd, int flags, void **private
 	return 0;
 }
 
+/* FIFOs: as in Linux, the pipe is provided by the kernel, not by the file system.
+ * The module does not open the file: the process opens a real FIFO, the tmp file
+ * of the vnode (see vu_fnode_create_fifo). The kernel implements the open
+ * (e.g. it waits for the other end, ENXIO), read, write, poll, SIGPIPE... */
+static void fifo_open(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd, int flags) {
+	static const int access_mode[] = {
+		[O_RDONLY] = R_OK, [O_WRONLY] = W_OK, [O_RDWR] = R_OK | W_OK, [O_ACCMODE] = R_OK | W_OK};
+	int nested = sd->extra->nested;
+	struct vu_fnode_t *fnode;
+	char *fifopath;
+	int ret_value;
+	if ((flags & (O_CREAT | O_EXCL)) == (O_CREAT | O_EXCL)) {
+		sd->ret_value = -EEXIST;
+		return;
+	}
+	/* the module does not open the file: umvu checks the permission */
+	ret_value = vu_access_emu(&sd->extra->statbuf, access_mode[flags & O_ACCMODE], AT_EACCESS);
+	if (ret_value < 0) {
+		sd->ret_value = ret_value;
+		return;
+	}
+	/* the f-node holds the vnode (and its real FIFO) also while open waits */
+	fnode = vu_fnode_create_fifo(ht, sd->extra->path, &sd->extra->statbuf);
+	fifopath = vu_fnode_get_vpath(fnode);
+	if (r_mknodat(AT_FDCWD, fifopath, S_IFIFO | 0600, 0) < 0 && errno != EEXIST) {
+		sd->ret_value = -errno;
+		vu_fnode_close(fnode);
+		return;
+	}
+	flags &= ~(O_CREAT | O_EXCL);
+	if (nested) {
+		int fd = r_open(fifopath, flags);
+		if (fd >= 0) {
+			sd->ret_value = fd;
+			vu_fd_set_fnode(fd, nested, fnode, (flags & O_CLOEXEC) ? FD_CLOEXEC : 0);
+		} else {
+			sd->ret_value = -errno;
+			vu_fnode_close(fnode);
+		}
+	} else {
+		sd->inout = fnode;
+		/* change the call to "openat(AT_FDCWD, fifopath, flags)" */
+		sd->syscall_number = __NR_openat;
+		sd->syscall_args[0] = AT_FDCWD;
+		rewrite_syspath(sd, fifopath);
+		sd->syscall_args[2] = flags;
+		sd->syscall_args[3] = 0;
+		sd->action = DOIT_CB_AFTER;
+	}
+}
+
 void wi_open(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	int nested = sd->extra->nested;
 	if (ht) {
@@ -142,6 +194,9 @@ void wi_open(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 				(flags & O_TMPFILE) != O_TMPFILE &&
 				((flags & O_ACCMODE) != O_RDONLY || (flags & (O_TRUNC | O_CREAT)))) {
 			sd->ret_value = -EISDIR;
+			return;
+		} else if (S_ISFIFO(sd->extra->statbuf.st_mode)) {
+			fifo_open(ht, sd, flags);
 			return;
 		}
 		openflags = flags;
@@ -233,9 +288,12 @@ void wo_open(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 			 * update the fdtable */
 			vu_fd_set_fnode(fd, VU_NOT_NESTED, fnode, fdflags);
 		} else {
-			/* the user process failed to open the fake file. close the virt-file */
+			/* the user process failed to open the fake file. close the virt-file
+			 * (the f-node of a FIFO is not virtual, see fifo_open) */
+			int virtual = vu_fnode_get_ht(fnode) != NULL;
 			vu_fnode_close(fnode);
-			vuht_drop(ht);
+			if (virtual)
+				vuht_drop(ht);
 		}
 	} else {
 		/* an entry in the file table is kept also when the user process opens real files.

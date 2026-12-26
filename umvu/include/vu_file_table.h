@@ -50,6 +50,17 @@ struct vu_fnode_t *vu_fnode_create(
 		int sfd,
 		void *private);
 
+/* create the f-node of a virtual FIFO: the user process opens a real FIFO,
+ * the tmp file of the vnode (as in Linux, the pipe is provided by the kernel).
+ * The f-node is not virtual (its ht is NULL, the kernel processes the system
+ * calls on the file descriptor), the vnode is the one of the virtual FIFO
+ * (ht, stat->st_dev, stat->st_ino): the real FIFO is shared by all the processes
+ * opening the virtual FIFO, and deleted when the last of them closes it. */
+struct vu_fnode_t *vu_fnode_create_fifo(
+		struct vuht_entry_t *ht,
+		const char *path,
+		struct vu_stat *stat);
+
 /* close an fnode: delete the fnodeis the usage counter becomes 0 */
 int vu_fnode_close(struct vu_fnode_t *fnode);
 
