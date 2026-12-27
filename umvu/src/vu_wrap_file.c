@@ -598,7 +598,7 @@ void slow_wo_write(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	struct slowcall *sc = sd->inout;
 	int fd = sd->syscall_args[0];
 	if (sc != NULL) {
-		vu_slowcall_out(sc, ht, fd, EPOLLIN, nested);
+		vu_slowcall_out(sc, ht, fd, EPOLLOUT, nested);
 		if (sd->waiting_pid != 0) {
 			sd->ret_value = -EINTR;
 			sd->action = SKIPIT;
