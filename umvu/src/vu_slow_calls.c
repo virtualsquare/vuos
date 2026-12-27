@@ -43,9 +43,10 @@ struct slowcall {
 };
 static int (*libc_clone)();
 
-int vu_slowcall_test(struct slowcall *sc) {
+/* the event has already happened: the syscall can run without blocking */
+static int vu_slowcall_ready(struct slowcall *sc) {
 	struct pollfd pfd = {sc->epfd, POLLIN, 0};
-	return poll(&pfd, 1, 0);
+	return poll(&pfd, 1, 0) > 0;
 }
 
 struct slowcall *vu_slowcall_in(struct vuht_entry_t *ht, int fd, uint32_t events, int nested) {
@@ -64,6 +65,10 @@ struct slowcall *vu_slowcall_in(struct vuht_entry_t *ht, int fd, uint32_t events
 		} else {
 			struct slowcall *sc = malloc(sizeof(struct slowcall));
 			sc->epfd = epfd;
+			if (vu_slowcall_ready(sc)) {
+				vu_slowcall_out(sc, ht, fd, events, nested);
+				return NULL;
+			}
 			return sc;
 		}
 	}

@@ -235,12 +235,9 @@ void wi_accept4(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 			struct slowcall *sc = vu_slowcall_in(ht, fd, EPOLLIN, nested);
 			if (sc != NULL) {
 				sd->inout = sc;
-				if (vu_slowcall_test(sc) <= 0) {
-					/* BLOCKIT implies UMVU_CB_AFTER, the "during" wrapper waits for a connection request */
-					sd->action = BLOCKIT;
-					return;
-				} else
-					vu_slowcall_out(sc, ht, fd, EPOLLIN, nested);
+				/* BLOCKIT implies UMVU_CB_AFTER, the "during" wrapper waits for a connection request */
+				sd->action = BLOCKIT;
+				return;
 			}
 		}
 		vu_alloc_peek_local_arg(paddrlen, addrlen, sizeof(socklen_t), nested);
