@@ -211,7 +211,8 @@ typedef struct tracer_args {
  *            the tracers gets the completion of the ppoll and kills the waiting_pid.
  */
 /* kill and reap the waiter (vu_slow_calls.c) of a blocked syscall:
-	 it must not survive the syscall or the tracee */
+	 it must not survive the syscall or the tracee
+	 (it shares umvu's memory and its stack is in the TLS of this thread) */
 static void waiter_stop(pid_t waiting_pid) {
 	if (waiting_pid > 0) {
 		r_kill(waiting_pid, SIGKILL);

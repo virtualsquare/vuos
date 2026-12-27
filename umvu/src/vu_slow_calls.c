@@ -27,6 +27,7 @@
 #include <dlfcn.h>
 #include <sys/epoll.h>
 #include <sys/ptrace.h>
+#include <sys/prctl.h>
 
 #include <r_table.h>
 #include <service.h>
@@ -72,14 +73,46 @@ struct slowcall *vu_slowcall_in(struct vuht_entry_t *ht, int fd, uint32_t events
 }
 
 /* The waiter: a child process of the tracer thread, it waits for an event
-	 on epfd and terminates: its termination wakes up the tracer (wait4). */
+	 on epfd and terminates: its termination wakes up the tracer (wait4).
+	 It is created by clone(CLONE_VM): umvu's memory is not copied, the cost
+	 is that of the creation of a thread. It shares the memory and the TLS of
+	 the tracer thread, so:
+	 - its stack is in the TLS of the tracer thread: a tracer thread has at most
+	   one waiter, and the tracer kills and reaps it (umvu_tracer.c) before
+	   another waiter can start or the tracer thread terminates;
+	 - it uses raw system calls only (no libc, errno is not modified);
+	 - all the signals (but SIGKILL) are blocked: it never runs umvu's signal
+	   handlers;
+	 - it is killed when the tracer thread terminates (PR_SET_PDEATHSIG),
+	   e.g. if umvu is killed. */
+#define WAITER_STACKSIZE 16384
+static __thread char waiter_stack[WAITER_STACKSIZE] __attribute__((aligned(16)));
+static __thread struct waiter_args {
+	int epfd;
+	pid_t ppid;
+} waiter_args;
+
+static int waiter(void *arg) {
+	struct waiter_args *args = arg;
+	struct pollfd pfd = {args->epfd, POLLIN, 0};
+	native_syscall(__NR_prctl, PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0);
+	/* umvu has terminated before PR_SET_PDEATHSIG */
+	if (native_syscall(__NR_getppid) != args->ppid)
+		return 0;
+	native_syscall(__NR_ppoll, &pfd, 1, NULL, NULL, 0);
+	return 0;
+}
+
 pid_t vu_slowcall_waiter(int epfd) {
+	sigset_t all, old;
 	pid_t pid;
-	if ((pid = r_fork()) == 0) {
-		struct pollfd pfd = {epfd, POLLIN, 0};
-		poll(&pfd, 1, -1);
-		r_exit(0);
-	}
+	waiter_args.epfd = epfd;
+	waiter_args.ppid = getpid();
+	sigfillset(&all);
+	pthread_sigmask(SIG_SETMASK, &all, &old);
+	pid = libc_clone(waiter, waiter_stack + WAITER_STACKSIZE,
+			CLONE_VM | CLONE_FILES | SIGCHLD, &waiter_args);
+	pthread_sigmask(SIG_SETMASK, &old, NULL);
 	return pid;
 }
 
