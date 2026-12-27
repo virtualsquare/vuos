@@ -16,6 +16,10 @@ struct slowcall *vu_slowcall_in(struct vuht_entry_t *ht, int fd, uint32_t events
 /* this function is for the DURING wrapper */
 pid_t vu_slowcall_during(struct slowcall *sc);
 
+/* start a waiter: a process which terminates when epfd is readable.
+	 the return value must be assigned to sd->waiting_pid */
+pid_t vu_slowcall_waiter(int epfd);
+
 /* this function is forthe OUT wrapper.
 	 undo what vu_slowcall_in did and free the struct slowcall */
 void vu_slowcall_out(struct slowcall *sc, struct vuht_entry_t *ht, int fd, uint32_t events, int nested);

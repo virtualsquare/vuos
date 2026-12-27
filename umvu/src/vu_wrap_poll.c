@@ -49,6 +49,7 @@
 #include <vu_file_table.h>
 #include <vu_fd_table.h>
 #include <vu_wrapper_utils.h>
+#include <vu_slow_calls.h>
 #ifndef ERESTARTNOHAND
 #define ERESTARTNOHAND 514
 #endif
@@ -160,14 +161,7 @@ static void epoll_info_destroy(struct epoll_info *info) {
 /* common wait code */
 
 static void vu_poll_wait_thread(struct syscall_descriptor_t *sd, int epfd) {
-	if ((sd->waiting_pid = r_fork()) == 0) {
-		struct pollfd pfd = {epfd, POLLIN, 0};
-		//printk("epoll_thread... %d\n", epfd);
-		//int ret_value =
-		r_poll(&pfd, 1, -1);
-		//printk("epoll_thread %d %d\n", ret_value, errno);
-		r_exit(1);
-	}
+	sd->waiting_pid = vu_slowcall_waiter(epfd);
 }
 
 /* EPOLL:

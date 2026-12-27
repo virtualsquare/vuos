@@ -35,11 +35,8 @@
 #include <umvu_peekpoke.h>
 #include <vu_slow_calls.h>
 
-#define STACKSIZE 4096
-
 struct slowcall {
 	int epfd;
-	//char stack[STACKSIZE];
 };
 static int (*libc_clone)();
 
@@ -74,26 +71,20 @@ struct slowcall *vu_slowcall_in(struct vuht_entry_t *ht, int fd, uint32_t events
 	}
 }
 
-static int slow_thread(void *arg) {
-	struct slowcall *sc = arg;
-	struct pollfd pfd = {sc->epfd, POLLIN, 0};
-	//printk("vu_slowcall_during... %d\n", pfd);
-	poll(&pfd, 1, -1);
-	//printk("vu_slowcall_wakeup %d %d\n", errno);
-	return 0;
+/* The waiter: a child process of the tracer thread, it waits for an event
+	 on epfd and terminates: its termination wakes up the tracer (wait4). */
+pid_t vu_slowcall_waiter(int epfd) {
+	pid_t pid;
+	if ((pid = r_fork()) == 0) {
+		struct pollfd pfd = {epfd, POLLIN, 0};
+		poll(&pfd, 1, -1);
+		r_exit(0);
+	}
+	return pid;
 }
 
 pid_t vu_slowcall_during(struct slowcall *sc) {
-	//printk(">>>>>>>>>%lu\n", pthread_self());
-#if 0
-	return libc_clone(slow_thread, sc->stack + STACKSIZE,
-			CLONE_FILES | CLONE_VM | CLONE_CHILD_CLEARTID | CLONE_CHILD_SETTID | SIGCHLD,
-			sc);
-#endif
-	  pid_t pid;
-  if ((pid = r_fork()) == 0)
-		r_exit(slow_thread(sc));
-	return pid;
+	return vu_slowcall_waiter(sc->epfd);
 }
 
 void vu_slowcall_out(struct slowcall *sc, struct vuht_entry_t *ht, int fd, uint32_t events, int nested) {
