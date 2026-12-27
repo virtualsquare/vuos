@@ -54,25 +54,36 @@ static size_t iov_total_len(const struct iovec *iov, int iovcnt) {
 }
 
 /* The maximum size of a FUSE_READ/FUSE_WRITE request.
- * vudevfuse does not offer FUSE_MAX_PAGES at FUSE_INIT, so the daemon
- * sizes its buffers for the kernel's default: FUSE_DEFAULT_MAX_PAGES_PER_REQ pages.
+ * vudevfuse offers FUSE_MAX_PAGES at FUSE_INIT, as the kernel does.
+ * If the daemon accepts, it sizes its buffers for max_pages pages (its reply):
+ * at least 1 and at most FUSE_MAX_MAX_PAGES (the kernel's default limit).
+ * Otherwise its buffers are sized for FUSE_DEFAULT_MAX_PAGES_PER_REQ pages.
  * Writes are also limited by the max_write of the daemon's FUSE_INIT reply. */
 #define FUSE_DEFAULT_MAX_PAGES_PER_REQ 32
+#define FUSE_MAX_MAX_PAGES 256
 #define FUSE_MIN_IO_SIZE 4096
 
-static size_t fuse_max_pages_size(void) {
-	return FUSE_DEFAULT_MAX_PAGES_PER_REQ * (size_t) sysconf(_SC_PAGESIZE);
+static size_t fuse_max_pages_size(struct fusemount_t *fusemount) {
+	size_t max_pages = FUSE_DEFAULT_MAX_PAGES_PER_REQ;
+	if (fusemount->initdata.flags & FUSE_MAX_PAGES) {
+		max_pages = fusemount->initdata.max_pages;
+		if (max_pages < 1)
+			max_pages = 1;
+		if (max_pages > FUSE_MAX_MAX_PAGES)
+			max_pages = FUSE_MAX_MAX_PAGES;
+	}
+	return max_pages * (size_t) sysconf(_SC_PAGESIZE);
 }
 
 size_t vu_devfuse_max_read(struct fusemount_t *fusemount) {
-	size_t max_read = fuse_max_pages_size();
+	size_t max_read = fuse_max_pages_size(fusemount);
 	if (fusemount->max_read > 0 && fusemount->max_read < max_read)
 		max_read = fusemount->max_read;
 	return max_read < FUSE_MIN_IO_SIZE ? FUSE_MIN_IO_SIZE : max_read;
 }
 
 size_t vu_devfuse_max_write(struct fusemount_t *fusemount) {
-	size_t max_write = fuse_max_pages_size();
+	size_t max_write = fuse_max_pages_size(fusemount);
 	if (fusemount->initdata.max_write < max_write)
 		max_write = fusemount->initdata.max_write;
 	return max_write < FUSE_MIN_IO_SIZE ? FUSE_MIN_IO_SIZE : max_write;
@@ -213,6 +224,7 @@ static ssize_t vu_devfuse_read_init(int fd, void *buf, size_t count, void *fdpri
 		.reqh.pid = vu_mod_gettid(),
 		.init.major = FUSE_KERNEL_VERSION,
 		.init.minor = FUSE_KERNEL_MINOR_VERSION,
+		.init.flags = FUSE_MAX_PAGES,
 	};
 	pthread_mutex_unlock(&(fusemount->mutex));
 	if (count < sizeof(init))
@@ -241,10 +253,12 @@ static ssize_t vu_devfuse_write_init(int fd, const void *buf, size_t count, void
 #endif
 	pthread_mutex_lock(&(fusemount->mutex));
 	memcpy(&fusemount->initdata, outh+1, init_out_len);
-	printkdebug(U, "DEV WRITE INIT maj %d min %d flags %x",
+	printkdebug(U, "DEV WRITE INIT maj %d min %d flags %x max_write %u max_pages %u",
 			fusemount->initdata.major,
 			fusemount->initdata.minor,
-			fusemount->initdata.flags);
+			fusemount->initdata.flags,
+			fusemount->initdata.max_write,
+			fusemount->initdata.max_pages);
 	/* the requests waiting for FUSE_INIT can be sent to the daemon */
 	if (fusemount->initdata.major > 0) {
 		struct fusereq *req;
