@@ -90,3 +90,12 @@ void wi_umount2(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
 	}
 }
 
+/* The new mount API (fsopen, fsconfig, fsmount, fspick, open_tree, move_mount,
+	 mount_setattr) is not virtualized yet: this is a placeholder.
+	 Without it these calls reach the kernel, which denies them (EPERM) to
+	 unprivileged users, also when the target is virtual.
+	 ENOSYS makes libmount (util-linux mount) fall back to mount(2). */
+void wi_fsopen(struct vuht_entry_t *ht, struct syscall_descriptor_t *sd) {
+	sd->action = SKIPIT;
+	sd->ret_value = -ENOSYS;
+}
