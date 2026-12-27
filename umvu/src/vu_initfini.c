@@ -68,8 +68,9 @@ static void umvu_voidfun_list_run(struct voidfun_elem_t *list) {
 static void sig_handler(int sig) {
 	signal(sig, SIG_DFL);
 	vu_fini();
+	/* the handler can run in any thread: terminate all of them */
 	if (sig == SIGTERM)
-		r_exit(0);
+		r_exit_group(0);
 	else
 		r_kill(-getpgrp(), sig);
 }
