@@ -210,6 +210,15 @@ typedef struct tracer_args {
  *            of a rea file descriptor arrives).
  *            the tracers gets the completion of the ppoll and kills the waiting_pid.
  */
+/* kill and reap the waiter (vu_slow_calls.c) of a blocked syscall:
+	 it must not survive the syscall or the tracee */
+static void waiter_stop(pid_t waiting_pid) {
+	if (waiting_pid > 0) {
+		r_kill(waiting_pid, SIGKILL);
+		r_wait4(waiting_pid, NULL, __WALL, NULL);
+	}
+}
+
 static void unblock_tracee(pid_t tid, arch_regs_struct *regs)
 {
 	P_INTERRUPT(tid, 0L);
@@ -316,6 +325,7 @@ static int umvu_trace_legacy(pid_t tracee_tid)
 							}
 						}
 					}
+					waiter_stop(syscall_desc.waiting_pid);
 					P_DETACH(tracee_tid, 0L);
 					vu_inheritance_call(INH_TERMINATE, NULL, NULL);
 					nproc_update(-1);
@@ -385,8 +395,7 @@ static int umvu_trace_legacy(pid_t tracee_tid)
 					syscall_state = OUT_SYSCALL;
 				} else { /* OUT_SYSCALL */
 					if (syscall_desc.action != DOIT) {
-						if (syscall_desc.waiting_pid != 0)
-							r_kill(syscall_desc.waiting_pid, SIGKILL);
+						waiter_stop(syscall_desc.waiting_pid);
 						P_GETREGS(sig_tid, &regs);
 						umvu_peek_syscall(&regs, &syscall_desc, PEEK_RETVALUE);
 						if (syscall_desc.action & UMVU_CB_AFTER)
@@ -487,6 +496,7 @@ static int umvu_trace_seccomp(pid_t tracee_tid)
 								P_CONT(sig_tid, 0L);
 						}
 					}
+					waiter_stop(syscall_desc.waiting_pid);
 					P_DETACH(tracee_tid, 0L);
 					vu_inheritance_call(INH_TERMINATE, NULL, NULL);
 					nproc_update(-1);
@@ -519,8 +529,7 @@ static int umvu_trace_seccomp(pid_t tracee_tid)
 				} else
 					P_CONT(sig_tid, 0L);
 			} else if (WSTOPSIG(wstatus) == (SIGTRAP | 0x80)) {
-				if (syscall_desc.waiting_pid != 0)
-					r_kill(syscall_desc.waiting_pid, SIGKILL);
+				waiter_stop(syscall_desc.waiting_pid);
 				P_GETREGS(sig_tid, &regs);
 				umvu_peek_syscall(&regs, &syscall_desc, PEEK_RETVALUE);
 				if (syscall_desc.action & UMVU_CB_AFTER)
