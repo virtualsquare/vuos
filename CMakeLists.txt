@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 project("vuos"
-		VERSION 0.9.4
+		VERSION 0.10.0
 		DESCRIPTION ""
 		HOMEPAGE_URL "https://github.com/virtualsquare/vuos"
 		LANGUAGES C)
