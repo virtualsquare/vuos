@@ -758,10 +758,10 @@ int vu_vufs_open(const char *pathname, int flags, mode_t mode, void **private) {
 				/* openat O_EMPTY_PATH needed here */
 				filepath = *pathname ? pathname : vufs->source;
 				if ((flags & O_CREAT) && oldmode == 0) {
-					vufs_create_path(vufs->vdirfd, filepath, vufs_copyfile_create_path_cb, vufs);
+					size_t created = vufs_create_path(vufs->vdirfd, filepath, vufs_copyfile_create_path_cb, vufs);
 					retval = openat(vufs->vdirfd, filepath, flags, mode);
 					if (retval < 0)
-						vufs_destroy_path(vufs->vdirfd, filepath, 0);
+						vufs_destroy_path(vufs->vdirfd, filepath, created);
 				} else
 					retval = openat(vufs->vdirfd, filepath, flags, mode);
 				break;
