@@ -97,8 +97,8 @@ static int vufs_copyfile(struct vufs_t *vufs, const char *path, size_t truncate)
 		struct vu_stat instat;
 		fstat(fdin, &instat);
 		if (!S_ISREG(instat.st_mode)) {
-			errno = -EIO;
 			close(fdin);
+			errno = EIO;
 			return -1;
 		} else {
 			int fdout;
