@@ -110,26 +110,34 @@ static int vufs_copyfile(struct vufs_t *vufs, const char *path, size_t truncate)
 			fdout = openat(vufs->vdirfd, path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
 			if (fdout >= 0) {
 				struct vu_stat outstat;
-				size_t nread, readsize = CHUNKSIZE;
+				ssize_t n;
 				char buf[CHUNKSIZE];
 				fstat(fdout, &outstat);
-				while (1) {
-					if (truncate < readsize) readsize = truncate;
-					nread = read(fdin, buf, readsize);
-					if (nread <= 0)
+				/* copy (at most truncate bytes) */
+				while ((n = read(fdin, buf, truncate < CHUNKSIZE ? truncate : CHUNKSIZE)) > 0) {
+					ssize_t nwritten = write(fdout, buf, n);
+					if (nwritten != n) {
+						if (nwritten >= 0)
+							errno = EIO;
+						n = -1;
 						break;
-					truncate -= nread;
-					nread = write(fdout, buf, nread);
-					if (nread <= 0)
-						break;
+					}
+					truncate -= n;
 				}
-				vufstat_merge(vufs->ddirfd, path, &instat);
-				vufs_copyfile_stat(vufs, path, &instat, &outstat);
-				fstat(fdout, &outstat);
-				vufs_copyfile_vufstat(vufs, path, &instat, &outstat);
+				if (n == 0) {
+					vufstat_merge(vufs->ddirfd, path, &instat);
+					vufs_copyfile_stat(vufs, path, &instat, &outstat);
+					fstat(fdout, &outstat);
+					vufs_copyfile_vufstat(vufs, path, &instat, &outstat);
+				} else {
+					/* a partial copy must not be used */
+					int saved_errno = errno;
+					unlinkat(vufs->vdirfd, path, 0);
+					errno = saved_errno;
+				}
 				close(fdin);
 				close(fdout);
-				return nread == 0 ? 0 : -1;
+				return n == 0 ? 0 : -1;
 			} else {
 				close(fdin);
 				errno = EIO;
