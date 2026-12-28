@@ -148,6 +148,15 @@ static int vufs_copyfile(struct vufs_t *vufs, const char *path, size_t truncate)
 		return -1;
 }
 
+/* create in the virtual layer an (empty) copy of a directory of the real layer,
+	 with the same attributes */
+static void vufs_copydir(struct vufs_t *vufs, const char *path) {
+	size_t pathlen = strlen(path);
+	char dirpath[pathlen + 2];
+	snprintf(dirpath, pathlen + 2, "%s/", path);
+	vufs_create_path(vufs->vdirfd, dirpath, vufs_copyfile_create_path_cb, vufs);
+}
+
 static void vufs_newopenfilestat(struct vufs_t *vufs, const char *path, int fd, mode_t mode) {
 	struct vu_stat vstat;
 	struct vu_stat newvstat;
@@ -689,6 +698,9 @@ int vu_vufs_utimensat (int dirfd, const char *path,
 					break;
 				case VUFSA_DOCOPY:
 					retval = vufs_copyfile(vufs, path, MAXSIZE);
+					/* vufstat does not store times: directories are copied, too */
+					if (retval == 0)
+						vufs_copydir(vufs, path);
 					// now virt file exists, no need for whiteout file
 					// maybe useless?
 					if (retval >=0)
