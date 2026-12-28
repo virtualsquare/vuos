@@ -553,12 +553,18 @@ int vu_vufs_rename (const char *oldpath, const char *newpath, int flags) {
 							if (retval < 0) {
 								unlinkat(vufs->vdirfd, oldpath, 0);
 								vufstat_unlink(vufs->ddirfd, oldpath);
-							} else
-								vufs_whiteout(vufs->ddirfd, oldpath);
+							}
 						}
 					}
-					if (retval >= 0)
+					if (retval >= 0) {
+						struct vu_stat rstat;
+						/* the real file must not reappear as oldpath
+							 (also when oldpath had already been copied in the virtual layer) */
+						if (!(flags & RENAME_EXCHANGE) &&
+								fstatat(vufs->rdirfd, oldpath, &rstat, AT_SYMLINK_NOFOLLOW) == 0)
+							vufs_whiteout(vufs->ddirfd, oldpath);
 						vufstat_rename(vufs->ddirfd, oldpath, newpath, flags);
+					}
 				}
 				if (retval < 0)
 					vufs_destroy_path(vufs->vdirfd, newpath, created);
