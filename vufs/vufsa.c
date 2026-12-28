@@ -176,7 +176,11 @@ static vufsa_status vufsa_cow(vufsa_status status,
 			else
 				return VUFSA_DOCOPY;
 		case VUFSA_DOCOPY:
-			return VUFSA_DOVIRT;
+			/* the operation must not continue if the copy failed */
+			if (rv < 0)
+				return VUFSA_FINAL;
+			else
+				return VUFSA_DOVIRT;
 		case VUFSA_DOVIRT:
 			return VUFSA_FINAL;
 		case VUFSA_FINAL:
@@ -262,7 +266,11 @@ static vufsa_status vufsa_mincow(vufsa_status status,
 			else
 				return VUFSA_FINAL;
 		case VUFSA_DOCOPY:
-			return VUFSA_DOVIRT;
+			/* the operation must not continue if the copy failed */
+			if (rv < 0)
+				return VUFSA_FINAL;
+			else
+				return VUFSA_DOVIRT;
 		case VUFSA_DOVIRT:
 			return VUFSA_FINAL;
 		case VUFSA_FINAL:

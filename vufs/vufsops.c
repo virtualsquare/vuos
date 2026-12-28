@@ -721,8 +721,10 @@ int vu_vufs_lchown(const char *path, uid_t owner, gid_t group, int fd, void *fdp
 				}
 				break;
 			case VUFSA_DOCOPY:
+				/* if the file cannot be copied only its metadata are virtualized (as in nochcopy) */
 				if ((vufs->flags & VUFS_NOCHCOPY) == 0)
-					retval = vufs_copyfile(vufs, path, MAXSIZE);
+					vufs_copyfile(vufs, path, MAXSIZE);
+				retval = 0;
 				break;
 			case VUFSA_ERR:
 				retval = -1;
@@ -754,8 +756,10 @@ int vu_vufs_chmod(const char *path, mode_t mode, int fd, void *fdprivate) {
 				}
 				break;
 			case VUFSA_DOCOPY:
+				/* if the file cannot be copied only its metadata are virtualized (as in nochcopy) */
 				if ((vufs->flags & VUFS_NOCHCOPY) == 0)
-					retval = vufs_copyfile(vufs, path, MAXSIZE);
+					vufs_copyfile(vufs, path, MAXSIZE);
+				retval = 0;
 				break;
 			case VUFSA_ERR:
 				retval = -1;
