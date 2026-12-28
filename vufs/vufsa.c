@@ -256,6 +256,9 @@ static vufsa_status vufsa_mincow(vufsa_status status,
 		case VUFSA_DOREAL:
 			if (rv < 0 && (errno == EACCES || errno == EPERM))
 				return VUFSA_DOCOPY;
+			else if (rv < 0 && errno == ENOENT)
+				/* e.g. open O_CREAT in a directory existing only in the virtual layer */
+				return VUFSA_DOVIRT;
 			else
 				return VUFSA_FINAL;
 		case VUFSA_DOCOPY:
