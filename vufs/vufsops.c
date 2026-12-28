@@ -127,15 +127,13 @@ static int vufs_copyfile(struct vufs_t *vufs, const char *path, size_t truncate)
 				close(fdout);
 				return nread == 0 ? 0 : -1;
 			} else {
-				close(fdout);
+				close(fdin);
 				errno = EIO;
 				return -1;
 			}
 		}
-	}	else {
-		close(fdin);
+	}	else
 		return -1;
-	}
 }
 
 static void vufs_newopenfilestat(struct vufs_t *vufs, const char *path, int fd, mode_t mode) {
