@@ -91,10 +91,14 @@ static int vufs_copyfile_create_path_cb(void *arg, int dirfd, const char *path) 
 	return 0;
 }
 
+/* copy a regular file of the real layer in the virtual layer.
+	 There is nothing to copy (return 0) if path is not a regular file of the real layer */
 static int vufs_copyfile(struct vufs_t *vufs, const char *path, size_t truncate) {
-	int fdin = openat(vufs->rdirfd, path, O_RDONLY, 0);
+	struct vu_stat instat;
+	if (fstatat(vufs->rdirfd, path, &instat, AT_SYMLINK_NOFOLLOW) < 0 || !S_ISREG(instat.st_mode))
+		return 0;
+	int fdin = openat(vufs->rdirfd, path, O_RDONLY | O_NOFOLLOW, 0);
 	if (fdin >= 0) {
-		struct vu_stat instat;
 		fstat(fdin, &instat);
 		if (!S_ISREG(instat.st_mode)) {
 			close(fdin);
@@ -480,6 +484,16 @@ int vu_vufs_mknod (const char *path, mode_t mode, dev_t dev) {
 }
 
 /* LINK - RENAME */
+
+/* 1 if path exists in the real layer (not deleted) and it is not a regular file:
+	 it cannot be copied in the virtual layer */
+static int vufs_rnotreg(struct vufs_t *vufs, const char *path) {
+	struct vu_stat rstat;
+	return vufs->rdirfd >= 0 &&
+		fstatat(vufs->rdirfd, path, &rstat, AT_SYMLINK_NOFOLLOW) == 0 &&
+		!S_ISREG(rstat.st_mode) && !vufs_vdeleted(vufs, path);
+}
+
 int vu_vufs_link (const char *oldpath, const char *newpath) {
 	struct vufs_t *vufs = vu_get_ht_private_data();
 	vufsa_status status = VUFSA_START;
@@ -498,7 +512,11 @@ int vu_vufs_link (const char *oldpath, const char *newpath) {
 				retval = linkat(vufs->vdirfd, oldpath, vufs->vdirfd, newpath, 0);
 				if (vufs->rdirfd >= 0) {
 					if (retval < 0 && errno == ENOENT) {
-						retval = vufs_copyfile(vufs, oldpath, MAXSIZE);
+						if (vufs_rnotreg(vufs, oldpath)) {
+							errno = EXDEV;
+							retval = -1;
+						} else
+							retval = vufs_copyfile(vufs, oldpath, MAXSIZE);
 						if (retval == 0) {
 							retval = linkat(vufs->vdirfd, oldpath, vufs->vdirfd, newpath, 0);
 							if (retval < 0) {
@@ -527,14 +545,6 @@ int vu_vufs_link (const char *oldpath, const char *newpath) {
 	return retval;
 }
 
-/* 1 if path is a directory of the real layer (not deleted) */
-static int vufs_rdir(struct vufs_t *vufs, const char *path) {
-	struct vu_stat rstat;
-	return vufs->rdirfd >= 0 &&
-		fstatat(vufs->rdirfd, path, &rstat, AT_SYMLINK_NOFOLLOW) == 0 &&
-		S_ISDIR(rstat.st_mode) && !vufs_vdeleted(vufs, path);
-}
-
 int vu_vufs_rename (const char *oldpath, const char *newpath, int flags) {
 	struct vufs_t *vufs = vu_get_ht_private_data();
 	vufsa_status status = VUFSA_START;
@@ -549,9 +559,9 @@ int vu_vufs_rename (const char *oldpath, const char *newpath, int flags) {
 				retval = syscall(__NR_renameat2, vufs->rdirfd, oldpath, vufs->rdirfd, newpath, flags);
 				break;
 			case VUFSA_DOVIRT:
-				if (vufs_rdir(vufs, oldpath)) {
-					/* the entries of a real directory cannot be moved:
-						 EXDEV, as in overlayfs (e.g. mv copies and deletes the tree) */
+				if (vufs_rnotreg(vufs, oldpath)) {
+					/* real symlinks, fifos... cannot be copied, the entries of a real directory
+						 cannot be moved: EXDEV, as in overlayfs (e.g. mv copies and deletes) */
 					errno = EXDEV;
 					retval = -1;
 					break;
