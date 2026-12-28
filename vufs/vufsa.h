@@ -21,7 +21,7 @@ int vufs_vdeleted(struct vufs_t *vufs, const char *path);
 #define VUFSA_DOREAL 3
 #define VUFSA_DOVIRT 4
 #define VUFSA_DOCOPY 5
-#define VUFSA_VUNLINK 5
+#define VUFSA_VUNLINK 6
 
 #if 0
 /* usage: */
