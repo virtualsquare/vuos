@@ -53,7 +53,7 @@ static int vufstat_open(int dirfd, const char *path, int flags) {
 void vufstat_unlink(int dirfd, const char *path) {
 	VUFSTATPATH(vstatpath, path);
 	if (unlinkat(dirfd, vstatpath, 0) == 0)
-		vufs_destroy_path(dirfd, vstatpath);
+		vufs_destroy_path(dirfd, vstatpath, 0);
 }
 
 int vufstat_link(int dirfd, const char *oldpath, const char *newpath) {

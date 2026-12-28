@@ -69,13 +69,18 @@ static void vufs_copyfile_vufstat(struct vufs_t *vufs, const char *path,
 	vufstat_write(vufs->ddirfd, path, rstat, mask);
 }
 
-static void vufs_copyfile_create_path_cb(void *arg, int dirfd, const char *path) {
+/* callback of vufs_create_path for the virtual layer:
+	 a parent directory can be created only if it is a directory of the
+	 real layer (not deleted): its attributes are copied */
+static int vufs_copyfile_create_path_cb(void *arg, int dirfd, const char *path) {
 	struct vufs_t *vufs = arg;
 	struct vu_stat rstat;
 	struct vu_stat vstat;
 	struct vu_stat newvstat;
-	if (fstatat(vufs->vdirfd, path, &vstat, AT_EMPTY_PATH) == 0 &&
-			fstatat(vufs->rdirfd, path, &rstat, AT_EMPTY_PATH) == 0) {
+	if (fstatat(vufs->rdirfd, path, &rstat, AT_SYMLINK_NOFOLLOW) < 0 ||
+			!S_ISDIR(rstat.st_mode) || vufs_vdeleted(vufs, path))
+		return -1;
+	if (fstatat(vufs->vdirfd, path, &vstat, AT_EMPTY_PATH) == 0) {
 		vufstat_merge(vufs->ddirfd, path, &rstat);
 		vufs_copyfile_stat(vufs, path, &rstat, &vstat);
 		if (fstatat(vufs->vdirfd, path, &newvstat, AT_EMPTY_PATH) == 0) {
@@ -83,6 +88,7 @@ static void vufs_copyfile_create_path_cb(void *arg, int dirfd, const char *path)
 			vufstat_write(vufs->ddirfd, path, &rstat, mask);
 		}
 	}
+	return 0;
 }
 
 static int vufs_copyfile(struct vufs_t *vufs, const char *path, size_t truncate) {
@@ -364,6 +370,7 @@ int vu_vufs_mkdir (const char *path, mode_t mode) {
 	struct vufs_t *vufs = vu_get_ht_private_data();
 	vufsa_status status = VUFSA_START;
 	int retval = 0;
+	size_t created;
 	path += 1;
 	vufsa_next vufsa_next = vufsa_select(vufs, O_CREAT | O_EXCL);
 	while ((status = vufsa_next(status, vufs, path, retval)) != VUFSA_EXIT) {
@@ -372,7 +379,10 @@ int vu_vufs_mkdir (const char *path, mode_t mode) {
 				retval = mkdirat(vufs->rdirfd, path, mode);
 				break;
 			case VUFSA_DOVIRT:
+				created = vufs_create_path(vufs->vdirfd, path, vufs_copyfile_create_path_cb, vufs);
 				retval = mkdirat(vufs->vdirfd, path, mode);
+				if (retval < 0)
+					vufs_destroy_path(vufs->vdirfd, path, created);
 				if (retval >= 0 && vufs->ddirfd >= 0) {
 					struct vu_stat statbuf;
 					vufs_newfilestat(vufs, path, &statbuf, 0, mode);
@@ -396,6 +406,7 @@ int vu_vufs_symlink (const char *target, const char *path) {
 	struct vufs_t *vufs = vu_get_ht_private_data();
 	vufsa_status status = VUFSA_START;
 	int retval = 0;
+	size_t created;
 	path += 1;
 	vufsa_next vufsa_next = vufsa_select(vufs, O_CREAT | O_EXCL);
 	while ((status = vufsa_next(status, vufs, path, retval)) != VUFSA_EXIT) {
@@ -404,7 +415,10 @@ int vu_vufs_symlink (const char *target, const char *path) {
 				retval = symlinkat(target, vufs->rdirfd, path);
 				break;
 			case VUFSA_DOVIRT:
+				created = vufs_create_path(vufs->vdirfd, path, vufs_copyfile_create_path_cb, vufs);
 				retval = symlinkat(target, vufs->vdirfd, path);
+				if (retval < 0)
+					vufs_destroy_path(vufs->vdirfd, path, created);
 				if (retval >= 0 && vufs->ddirfd >= 0) {
 					struct vu_stat statbuf;
 					statbuf.st_mode = 0777;
@@ -429,6 +443,7 @@ int vu_vufs_mknod (const char *path, mode_t mode, dev_t dev) {
 	struct vufs_t *vufs = vu_get_ht_private_data();
 	vufsa_status status = VUFSA_START;
 	int retval = 0;
+	size_t created;
 	path += 1;
 	vufsa_next vufsa_next = vufsa_select(vufs, O_CREAT | O_EXCL);
 	while ((status = vufsa_next(status, vufs, path, retval)) != VUFSA_EXIT) {
@@ -437,10 +452,13 @@ int vu_vufs_mknod (const char *path, mode_t mode, dev_t dev) {
 				retval = mknodat(vufs->rdirfd, path, mode, dev);
 				break;
 			case VUFSA_DOVIRT:
+				created = vufs_create_path(vufs->vdirfd, path, vufs_copyfile_create_path_cb, vufs);
 				retval = mknodat(vufs->vdirfd, path, mode, dev);
 				if (retval < 0 && vufs->ddirfd >= 0)
 					retval = mknodat(vufs->vdirfd, path,
 							(mode & ~S_IFMT) | S_IFREG, 0);
+				if (retval < 0)
+					vufs_destroy_path(vufs->vdirfd, path, created);
 				if (retval >= 0 && vufs->ddirfd >= 0) {
 					struct vu_stat buf;
 					buf.st_mode = mode;
@@ -468,6 +486,7 @@ int vu_vufs_link (const char *oldpath, const char *newpath) {
 	struct vufs_t *vufs = vu_get_ht_private_data();
 	vufsa_status status = VUFSA_START;
 	int retval = 0;
+	size_t created;
 	newpath += 1;
 	oldpath += 1;
 	vufsa_next vufsa_next = vufsa_select(vufs, O_CREAT | O_EXCL);
@@ -477,6 +496,7 @@ int vu_vufs_link (const char *oldpath, const char *newpath) {
 				retval = linkat(vufs->rdirfd, oldpath, vufs->rdirfd, newpath, 0);
 				break;
 			case VUFSA_DOVIRT:
+				created = vufs_create_path(vufs->vdirfd, newpath, vufs_copyfile_create_path_cb, vufs);
 				retval = linkat(vufs->vdirfd, oldpath, vufs->vdirfd, newpath, 0);
 				if (vufs->rdirfd >= 0) {
 					if (retval < 0 && errno == ENOENT) {
@@ -492,6 +512,8 @@ int vu_vufs_link (const char *oldpath, const char *newpath) {
 							vufstat_link(vufs->ddirfd, oldpath, newpath);
 					}
 				}
+				if (retval < 0)
+					vufs_destroy_path(vufs->vdirfd, newpath, created);
 				break;
 			case VUFSA_FINAL:
 				// now virt file exists, no need for whiteout file
@@ -511,6 +533,7 @@ int vu_vufs_rename (const char *oldpath, const char *newpath, int flags) {
 	struct vufs_t *vufs = vu_get_ht_private_data();
 	vufsa_status status = VUFSA_START;
 	int retval = 0;
+	size_t created;
 	newpath += 1;
 	oldpath += 1;
 	vufsa_next vufsa_next = vufsa_select(vufs, O_RDWR);
@@ -520,6 +543,7 @@ int vu_vufs_rename (const char *oldpath, const char *newpath, int flags) {
 				retval = syscall(__NR_renameat2, vufs->rdirfd, oldpath, vufs->rdirfd, newpath, flags);
 				break;
 			case VUFSA_DOVIRT:
+				created = vufs_create_path(vufs->vdirfd, newpath, vufs_copyfile_create_path_cb, vufs);
 				retval = syscall(__NR_renameat2, vufs->vdirfd, oldpath, vufs->vdirfd, newpath, flags);
 				if (vufs->rdirfd >= 0) {
 					if (retval < 0 && errno == ENOENT && vufs->rdirfd >= 0) {
@@ -536,6 +560,8 @@ int vu_vufs_rename (const char *oldpath, const char *newpath, int flags) {
 					if (retval >= 0)
 						vufstat_rename(vufs->ddirfd, oldpath, newpath, flags);
 				}
+				if (retval < 0)
+					vufs_destroy_path(vufs->vdirfd, newpath, created);
 				break;
 			case VUFSA_FINAL:
 				// now virt file exists, no need for whiteout file
@@ -735,7 +761,7 @@ int vu_vufs_open(const char *pathname, int flags, mode_t mode, void **private) {
 					vufs_create_path(vufs->vdirfd, filepath, vufs_copyfile_create_path_cb, vufs);
 					retval = openat(vufs->vdirfd, filepath, flags, mode);
 					if (retval < 0)
-						vufs_destroy_path(vufs->vdirfd, filepath);
+						vufs_destroy_path(vufs->vdirfd, filepath, 0);
 				} else
 					retval = openat(vufs->vdirfd, filepath, flags, mode);
 				break;

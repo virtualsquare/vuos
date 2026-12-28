@@ -29,28 +29,34 @@
 #include <sys/stat.h>
 #include <vufs_path.h>
 
-void vufs_create_path(int dirfd, const char *path, create_path_cb_t callback, void *arg) {
-	int pathlen = strlen(path);
+size_t vufs_create_path(int dirfd, const char *path, create_path_cb_t callback, void *arg) {
+	size_t pathlen = strlen(path);
+	size_t created = pathlen;
 	char tpath[pathlen];
-	int i;
-	for (i = 0; i < pathlen; i++) {
+	for (size_t i = 0; i < pathlen; i++) {
 		if (path[i] == '/') {
 			tpath[i] = 0;
-			if (mkdirat(dirfd, tpath, 0700) == 0 && callback)
-				callback(arg, dirfd, tpath);
+			if (mkdirat(dirfd, tpath, 0700) == 0) {
+				if (callback && callback(arg, dirfd, tpath) < 0) {
+					unlinkat(dirfd, tpath, AT_REMOVEDIR);
+					break;
+				}
+				if (created == pathlen)
+					created = i;
+			}
 		}
 		tpath[i] = path[i];
 	}
+	return created;
 }
 
-void vufs_destroy_path(int dirfd, const char *path) {
-	int pathlen = strlen(path);
+void vufs_destroy_path(int dirfd, const char *path, size_t created) {
+	size_t pathlen = strlen(path);
 	char tpath[pathlen + 1];
-	int i;
 	strcpy(tpath, path);
-	for (i = pathlen - 1; i >= 0; i--) {
-		if (tpath[i] == '/') {
-			tpath[i] = 0;
+	for (size_t i = pathlen; i > created; i--) {
+		if (tpath[i - 1] == '/') {
+			tpath[i - 1] = 0;
 			if (unlinkat(dirfd, tpath, AT_REMOVEDIR) < 0)
 				break;
 		}
@@ -106,6 +112,6 @@ int vufs_whiteout(int dirfd, const char *path) {
 void vufs_dewhiteout(int dirfd, const char *path) {
 	if (dirfd >= 0) {
 		if (unlinkat(dirfd, path, 0) == 0)
-			vufs_destroy_path(dirfd, path);
+			vufs_destroy_path(dirfd, path, 0);
 	}
 }

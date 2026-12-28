@@ -47,7 +47,7 @@ static inline int o_is_unlink(int flags) {
 	return flags == O_UNLINK;
 }
 
-static int vufs_vdeleted(struct vufs_t *vufs, const char *path) {
+int vufs_vdeleted(struct vufs_t *vufs, const char *path) {
 	struct vu_stat buf;
 	if (vufs->ddirfd >= 0) {
 		if (fstatat(vufs->ddirfd, path, &buf, AT_EMPTY_PATH) == 0)

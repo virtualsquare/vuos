@@ -1,10 +1,19 @@
 #ifndef VUFS_PATH_H
 #define VUFS_PATH_H
+#include <stddef.h>
 
-typedef void (*create_path_cb_t)(void *arg, int dirfd, const char *path);
+/* callback of vufs_create_path, called for each directory created:
+	 if it returns a negative value the directory is removed
+	 and vufs_create_path stops */
+typedef int (*create_path_cb_t)(void *arg, int dirfd, const char *path);
 
-void vufs_create_path(int dirfd, const char *path, create_path_cb_t callback, void *arg);
-void vufs_destroy_path(int dirfd, const char *path);
+/* create the missing parent directories of path.
+	 It returns the length of the prefix of path that has not been created
+	 by this call (strlen(path) if no directory has been created) */
+size_t vufs_create_path(int dirfd, const char *path, create_path_cb_t callback, void *arg);
+/* remove the empty parent directories of path, up to the prefix of
+	 length created (0: all of them) */
+void vufs_destroy_path(int dirfd, const char *path, size_t created);
 void vufs_destroy_tree(int dirfd, const char *path, int recursive);
 int vufs_whiteout(int dirfd, const char *path);
 void vufs_dewhiteout(int dirfd, const char *path);

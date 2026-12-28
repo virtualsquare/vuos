@@ -11,6 +11,9 @@ typedef vufsa_status (*vufsa_next)(vufsa_status status, struct vufs_t *vufs, con
 /* select the right FSA depending upon the mount mode and open flags */
 vufsa_next vufsa_select(struct vufs_t *vufs, int open_flags);
 
+/* 1 if path (or one of its ancestors) has been deleted in the virtual layer */
+int vufs_vdeleted(struct vufs_t *vufs, const char *path);
+
 #define VUFSA_ERR -1
 #define VUFSA_EXIT 0
 #define VUFSA_START 1
