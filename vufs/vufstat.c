@@ -198,7 +198,11 @@ void vufstat_write(int dirfd, const char *path, struct vu_stat *statbuf, uint32_
 	else {
 		int vstatfd = vufstat_open(dirfd, path, O_WRONLY | O_CREAT | O_TRUNC);
 		if (vstatfd >= 0) {
-			FILE *f = fdopen(vstatfd, "w+");
+			FILE *f = fdopen(vstatfd, "w");
+			if (f == NULL) {
+				close(vstatfd);
+				return;
+			}
 			if (mask & VUFSTAT_TYPE) {
 				mode_t mode = statbuf->st_mode;
 				int chartype = 0;
