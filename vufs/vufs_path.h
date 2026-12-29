@@ -17,5 +17,10 @@ void vufs_destroy_path(int dirfd, const char *path, size_t created);
 void vufs_destroy_tree(int dirfd, const char *path, int recursive);
 int vufs_whiteout(int dirfd, const char *path);
 void vufs_dewhiteout(int dirfd, const char *path);
+/* path has been created in the virtual layer as a directory (or moved there):
+	 the whiteout of path, if any, is replaced by the whiteouts of all the entries of
+	 the real directory path (rdirfd), so that they do not reappear in the new
+	 directory (opaque directory) */
+void vufs_dewhiteout_dir(int dirfd, int rdirfd, const char *path);
 
 #endif

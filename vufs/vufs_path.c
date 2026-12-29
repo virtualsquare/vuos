@@ -115,3 +115,26 @@ void vufs_dewhiteout(int dirfd, const char *path) {
 			vufs_destroy_path(dirfd, path, 0);
 	}
 }
+
+void vufs_dewhiteout_dir(int dirfd, int rdirfd, const char *path) {
+	if (dirfd >= 0 && unlinkat(dirfd, path, 0) == 0) {
+		int rfd = openat(rdirfd, path, O_RDONLY | O_DIRECTORY);
+		DIR *dir = rfd >= 0 ? fdopendir(rfd) : NULL;
+		if (dir != NULL) {
+			if (mkdirat(dirfd, path, 0700) == 0) {
+				int dfd = openat(dirfd, path, O_PATH | O_DIRECTORY);
+				struct dirent *de;
+				while ((de = readdir(dir)) != NULL) {
+					if (skipdir(de->d_name) == 0)
+						mknodat(dfd, de->d_name, S_IFREG | 0644, 0);
+				}
+				close(dfd);
+			}
+			closedir(dir);
+		} else {
+			if (rfd >= 0)
+				close(rfd);
+			vufs_destroy_path(dirfd, path, 0);
+		}
+	}
+}

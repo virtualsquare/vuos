@@ -408,9 +408,9 @@ int vu_vufs_mkdir (const char *path, mode_t mode) {
 				}
 				break;
 			case VUFSA_FINAL:
-				// now virt file exists, no need for whiteout file
+				// now virt dir exists, the real dir (if any) must stay hidden
 				if (retval >=0)
-					vufs_dewhiteout(vufs->ddirfd, path);
+					vufs_dewhiteout_dir(vufs->ddirfd, vufs->rdirfd, path);
 				break;
 			case VUFSA_ERR:
 				retval = -1;
@@ -610,9 +610,9 @@ int vu_vufs_rename (const char *oldpath, const char *newpath, int flags) {
 					vufs_destroy_path(vufs->vdirfd, newpath, created);
 				break;
 			case VUFSA_FINAL:
-				// now virt file exists, no need for whiteout file
+				// now virt file exists, the real dir (if any) must stay hidden
 				if (retval >=0)
-					vufs_dewhiteout(vufs->ddirfd, newpath);
+					vufs_dewhiteout_dir(vufs->ddirfd, vufs->rdirfd, newpath);
 				break;
 			case VUFSA_ERR:
 				retval = -1;
